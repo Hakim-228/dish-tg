@@ -130,6 +130,9 @@
     resDeclinaisonLome: document.getElementById('res-declinaison-lome'),
     resCoordsDetail: document.getElementById('res-coords-detail'),
     layerButtons: document.querySelectorAll('.layer-btn'),
+    hudAzimut: document.getElementById('hud-azimut'),
+    hudElevation: document.getElementById('hud-elevation'),
+    hudSkew: document.getElementById('hud-skew'),
     compassRose: document.getElementById('compass-rose'),
     compassNeedle: document.getElementById('compass-needle'),
     compassAzimutLabel: document.getElementById('compass-azimut-label'),
@@ -576,7 +579,7 @@
     // Badge du satellite actif
     dom.activeSatLabel.textContent = formaterLongitudeSat(etat.satLon);
 
-    // Gros chiffres temps réel
+    // Gros chiffres temps réel (panneau + HUD sur la carte)
     dom.resAzimutVrai.textContent = `${res.azimutVrai.toFixed(1)}°`;
     dom.resAzimutMag.textContent = `${res.azimutMagnetique.toFixed(1)}°`;
     dom.resDirection.textContent = res.direction;
@@ -584,6 +587,10 @@
 
     const skewSigne = res.skewLnb > 0 ? `+${res.skewLnb.toFixed(1)}` : res.skewLnb.toFixed(1);
     dom.resSkew.textContent = `${skewSigne}°`;
+
+    if (dom.hudAzimut) dom.hudAzimut.textContent = `${res.azimutVrai.toFixed(1)}°`;
+    if (dom.hudElevation) dom.hudElevation.textContent = `${res.elevation.toFixed(1)}°`;
+    if (dom.hudSkew) dom.hudSkew.textContent = `${skewSigne}°`;
     let skewTexte;
     if (Math.abs(res.skewLnb) < 0.2) {
       skewTexte = 'Tête LNB droite (0°)';
@@ -899,7 +906,7 @@
     }
 
     dom.gpsBtn.disabled = true;
-    dom.gpsBtn.textContent = '📡 Recherche du signal GPS...';
+    dom.gpsBtn.textContent = '📡 GPS...';
     afficherStatutRecherche('Acquisition de votre position GPS...', false);
 
     navigator.geolocation.getCurrentPosition(
@@ -921,7 +928,7 @@
         );
 
         dom.gpsBtn.disabled = false;
-        dom.gpsBtn.textContent = '📍 Utiliser ma position GPS';
+        dom.gpsBtn.textContent = '📍 GPS';
       },
       function (erreur) {
         let msg = 'Impossible d’obtenir votre position GPS.';
@@ -935,7 +942,7 @@
         }
         afficherStatutRecherche(msg, true);
         dom.gpsBtn.disabled = false;
-        dom.gpsBtn.textContent = '📍 Utiliser ma position GPS';
+        dom.gpsBtn.textContent = '📍 GPS';
       },
       {
         enableHighAccuracy: true,

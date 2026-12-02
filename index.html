@@ -36,35 +36,11 @@
     </div>
   </header>
 
-  <!-- Conteneur principal : Carte (gauche/haut) + Panneau de résultats (droite/bas) -->
-  <main class="app-layout">
-    <!-- Section Carte -->
-    <section class="map-section" aria-label="Carte de pointage satellite">
-      <!-- Boutons de bascule entre Vue Carte / Vue Satellite / Vue Hybride -->
-      <div class="map-layer-switcher" role="group" aria-label="Type de vue de la carte">
-        <button type="button" class="layer-btn" data-layer="carte">🗺️ Carte</button>
-        <button type="button" class="layer-btn active" data-layer="hybride">🛰️ Hybride</button>
-        <button type="button" class="layer-btn" data-layer="satellite">🌍 Satellite</button>
-      </div>
-
-      <!-- Info-bulle rapide d'utilisation sur la carte -->
-      <div class="map-hint">
-        Touchez la carte ou glissez le <strong>marqueur rouge</strong> vers votre toit
-      </div>
-
-      <!-- Conteneur de la carte Leaflet -->
-      <div id="map"></div>
-    </section>
-
-    <!-- Panneau de contrôle et de résultats (à droite sur PC, en bas sur mobile) -->
-    <aside class="panel-section" aria-label="Paramètres et résultats de pointage">
-      <!-- Bloc 1 : Recherche d'adresse au Togo, GPS et Historique -->
-      <section class="card search-card">
-        <label for="search-input" class="field-label">
-          1. Votre position au Togo
-        </label>
-
-        <!-- Barre de recherche Nominatim en temps réel -->
+  <!-- Barre de commande supérieure façon DishPointer : Recherche + GPS + Satellite -->
+  <section class="top-command-bar" aria-label="Recherche d'adresse et choix du satellite">
+    <div class="command-grid">
+      <!-- Recherche d'adresse au Togo + GPS -->
+      <div class="command-search">
         <form id="search-form" class="search-form" autocomplete="off">
           <div class="search-input-wrap">
             <input
@@ -77,71 +53,92 @@
             <button type="submit" id="search-btn" class="btn btn-dark" title="Rechercher">
               🔍
             </button>
-          </div>
-          <!-- Liste déroulante des résultats Nominatim -->
-          <ul id="search-results" class="search-results hidden" role="listbox" aria-label="Résultats de recherche"></ul>
-        </form>
-
-        <p id="search-status" class="status-text hidden" aria-live="polite"></p>
-
-        <!-- Bouton GPS haute précision -->
-        <button type="button" id="gps-btn" class="btn btn-gps">
-          📍 Utiliser ma position GPS
-        </button>
-
-        <!-- Historique des 5 dernières positions recherchées -->
-        <div id="history-container" class="history-container hidden">
-          <div class="history-header">
-            <span class="history-title">🕒 5 dernières positions</span>
-            <button type="button" id="clear-history-btn" class="history-clear-btn">
-              Effacer
+            <button type="button" id="gps-btn" class="btn btn-gps-compact" title="Utiliser ma position GPS">
+              📍 GPS
             </button>
           </div>
-          <ul id="history-list" class="history-list"></ul>
-        </div>
-      </section>
+          <!-- Liste déroulante flottante des résultats Nominatim -->
+          <ul id="search-results" class="search-results hidden" role="listbox" aria-label="Résultats de recherche"></ul>
+        </form>
+      </div>
 
-      <!-- Bloc 2 : Choix du satellite -->
-      <section class="card control-card">
-        <label for="satellite-select" class="field-label">
-          2. Choisissez votre satellite (Togo)
-        </label>
-        <select id="satellite-select" class="input-control select-control">
+      <!-- Choix du satellite + saisie manuelle -->
+      <div class="command-satellite">
+        <select id="satellite-select" class="input-control select-control" aria-label="Choisissez votre satellite">
           <!-- Options générées dynamiquement par app.js -->
         </select>
 
-        <!-- Saisie manuelle de la longitude du satellite -->
-        <div class="manual-sat-row">
-          <label for="satellite-manual" class="field-label-inline">
-            Ou longitude manuelle (°E positif, °W négatif) :
-          </label>
-          <div class="manual-input-group">
-            <input
-              type="text"
-              id="satellite-manual"
-              class="input-control"
-              placeholder="Ex: 36.0E ou -7.0"
-              value="36.0"
-              inputmode="decimal"
-              aria-label="Longitude manuelle du satellite"
-            >
-            <button type="button" id="apply-manual-sat" class="btn btn-primary">
-              OK
-            </button>
-          </div>
-          <p class="input-help">Astuce : tapez par exemple <code>36E</code>, <code>7W</code> ou <code>-7.0</code>.</p>
+        <div class="manual-input-group">
+          <input
+            type="text"
+            id="satellite-manual"
+            class="input-control manual-sat-input"
+            placeholder="Ex: 36E"
+            value="36.0"
+            inputmode="decimal"
+            aria-label="Longitude manuelle du satellite"
+            title="Longitude manuelle (°E positif, °W négatif, ex: 36E ou -7.0)"
+          >
+          <button type="button" id="apply-manual-sat" class="btn btn-primary" title="Appliquer la longitude manuelle">
+            OK
+          </button>
         </div>
-      </section>
+      </div>
+    </div>
 
+    <!-- Barre d'état + 5 dernières positions recherchées -->
+    <div class="command-meta">
+      <p id="search-status" class="status-text hidden" aria-live="polite"></p>
+      <div id="history-container" class="history-container hidden">
+        <span class="history-title">🕒 Récents :</span>
+        <ul id="history-list" class="history-list"></ul>
+        <button type="button" id="clear-history-btn" class="history-clear-btn">
+          Effacer
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Conteneur principal : Grande carte centrale (gauche/haut) + Panneau de résultats (droite/bas) -->
+  <main class="app-layout">
+    <!-- Section Carte -->
+    <section class="map-section" aria-label="Carte de pointage satellite">
+      <!-- Boutons de bascule entre Vue Carte / Vue Satellite / Vue Hybride -->
+      <div class="map-layer-switcher" role="group" aria-label="Type de vue de la carte">
+        <button type="button" class="layer-btn" data-layer="carte">🗺️ Carte</button>
+        <button type="button" class="layer-btn active" data-layer="hybride">🛰️ Hybride</button>
+        <button type="button" class="layer-btn" data-layer="satellite">🌍 Satellite</button>
+      </div>
+
+      <!-- Mini HUD DishPointer directement sur la carte pour lecture instantanée sur le toit -->
+      <div class="map-hud" id="map-hud" aria-live="polite">
+        <span class="hud-item">Az <strong id="hud-azimut">--.-°</strong></span>
+        <span class="hud-sep">|</span>
+        <span class="hud-item">Élév <strong id="hud-elevation">--.-°</strong></span>
+        <span class="hud-sep">|</span>
+        <span class="hud-item">Skew <strong id="hud-skew">--.-°</strong></span>
+      </div>
+
+      <!-- Info-bulle rapide d'utilisation sur la carte -->
+      <div class="map-hint">
+        Touchez la carte ou glissez le <strong>marqueur rouge</strong> vers votre toit
+      </div>
+
+      <!-- Conteneur de la carte Leaflet -->
+      <div id="map"></div>
+    </section>
+
+    <!-- Panneau de résultats et Outils Pro (à droite sur PC, en bas sur mobile) -->
+    <aside class="panel-section" aria-label="Résultats et outils de pointage">
       <!-- Alerte si satellite sous l'horizon -->
       <div id="horizon-warning" class="warning-box hidden" role="alert">
         ⚠️ Ce satellite est sous l'horizon depuis cette position (élévation ≤ 0°).
       </div>
 
-      <!-- Bloc 3 : Résultats en temps réel (gros chiffres lisibles au soleil) -->
+      <!-- Bloc 1 : Résultats en temps réel (gros chiffres lisibles au soleil) -->
       <section class="card results-card" aria-live="polite">
         <div class="results-header">
-          <h2 class="section-title">3. Réglages de la parabole</h2>
+          <h2 class="section-title">Réglages de la parabole</h2>
           <span class="sat-badge" id="active-sat-label">36.0° E</span>
         </div>
 
@@ -196,9 +193,9 @@
         </div>
       </section>
 
-      <!-- Bloc 4 : Outils Pro (Boussole, Obstacles, Partage, Mode Installateur) -->
+      <!-- Bloc 2 : Outils Pro (Boussole, Obstacles, Partage, Mode Installateur) -->
       <section class="card pro-tools-card">
-        <h2 class="section-title">4. Outils Pro Installateur</h2>
+        <h2 class="section-title">Outils Pro Installateur</h2>
 
         <!-- Boussole interactive temps réel -->
         <div class="compass-box">
