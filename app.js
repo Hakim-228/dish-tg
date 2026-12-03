@@ -147,6 +147,11 @@
     resElevation: document.getElementById('res-elevation'),
     resSkew: document.getElementById('res-skew'),
     resSkewSens: document.getElementById('res-skew-sens'),
+    resDishSize: document.getElementById('res-dish-size'),
+    resDishNote: document.getElementById('res-dish-note'),
+    signalQualityTile: document.getElementById('signal-quality-tile'),
+    resSignalQuality: document.getElementById('res-signal-quality'),
+    resSignalNote: document.getElementById('res-signal-note'),
     lnbDesc: document.getElementById('lnb-desc'),
     lnbRotor: document.getElementById('lnb-rotor'),
     resDistance: document.getElementById('res-distance'),
@@ -581,6 +586,71 @@
     mettreAJourBoussole(res);
     mettreAJourObstacles(res);
     mettreAJourRecommandationsSatellites();
+    mettreAJourDiametreEtQualite(res);
+  }
+
+  /**
+   * Calcule le diamètre d'antenne conseillé et la qualité estimée du signal
+   * en fonction du lieu au Togo, de l'élévation et du satellite sélectionné.
+   */
+  function mettreAJourDiametreEtQualite(res) {
+    if (!dom.resDishSize || !dom.resSignalQuality || !dom.signalQualityTile) return;
+
+    const zone = detecterZoneTogo(etat.lat, etat.lon);
+    const satActif = SATELLITES_TOGO.find((s) => Math.abs(s.lon - etat.satLon) < 0.01);
+    const satId = satActif ? satActif.id : 'manuel';
+
+    // Diamètre recommandé selon le satellite et la zone pluviométrique
+    let diametre = '90 cm';
+    let noteDiam = zone.label;
+
+    if (satId === 'eutelsat-36') {
+      diametre = zone.pluieForte ? '80 cm' : '60–80 cm';
+      noteDiam = zone.pluieForte ? 'Marge pluie (Sud)' : 'Réception facile';
+    } else if (satId === 'ses-5' || satId === 'eutelsat-7c') {
+      diametre = zone.pluieForte ? '90 cm' : '80 cm';
+      noteDiam = 'Bande Ku Afrique';
+    } else if (satId === 'astra-2f' || satId === 'eutelsat-16a') {
+      diametre = '90–100 cm';
+      noteDiam = zone.pluieForte ? 'Marge pluie (Sud)' : 'Bon compromis';
+    } else if (satId === 'nilesat-7w') {
+      diametre = zone.id === 'savanes' || zone.id === 'kara' ? '90 cm' : '110–120 cm';
+      noteDiam = zone.id === 'savanes' || zone.id === 'kara' ? 'Fort au Nord-Togo' : 'Faisceau Nord';
+    } else if (satId === 'intelsat-35e' || satId === 'arabsat-5a') {
+      diametre = '120 cm+';
+      noteDiam = 'Grande parabole';
+    } else if (res.elevation < 20) {
+      diametre = '110 cm+';
+      noteDiam = 'Visée basse';
+    }
+
+    dom.resDishSize.textContent = diametre;
+    dom.resDishNote.textContent = noteDiam;
+
+    // Qualité estimée selon l'élévation réelle (dégagement & trajet atmosphérique)
+    dom.signalQualityTile.classList.remove('kpi-green', 'kpi-blue', 'kpi-amber', 'kpi-red');
+
+    if (res.elevation <= 0) {
+      dom.signalQualityTile.classList.add('kpi-red');
+      dom.resSignalQuality.textContent = 'Impossible';
+      dom.resSignalNote.textContent = 'Sous l’horizon';
+    } else if (res.elevation >= 50) {
+      dom.signalQualityTile.classList.add('kpi-green');
+      dom.resSignalQuality.textContent = 'Excellente';
+      dom.resSignalNote.textContent = `Angle haut (${res.elevation.toFixed(0)}°)`;
+    } else if (res.elevation >= 32) {
+      dom.signalQualityTile.classList.add('kpi-blue');
+      dom.resSignalQuality.textContent = 'Très bonne';
+      dom.resSignalNote.textContent = `Trajet stable (${res.elevation.toFixed(0)}°)`;
+    } else if (res.elevation >= 15) {
+      dom.signalQualityTile.classList.add('kpi-amber');
+      dom.resSignalQuality.textContent = 'Moyenne';
+      dom.resSignalNote.textContent = 'Surveiller obstacles';
+    } else {
+      dom.signalQualityTile.classList.add('kpi-red');
+      dom.resSignalQuality.textContent = 'Faible';
+      dom.resSignalNote.textContent = 'Angle très rasant';
+    }
   }
 
   /**

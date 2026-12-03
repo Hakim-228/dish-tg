@@ -791,6 +791,21 @@ body {
   border-color: rgba(245, 158, 11, 0.28);
 }
 
+.kpi-slate {
+  background-color: #F1F5F9;
+  border-color: #CBD5E1;
+}
+
+.kpi-red {
+  background-color: var(--red-soft);
+  border-color: rgba(255, 59, 48, 0.3);
+}
+
+#res-signal-quality,
+#res-dish-size {
+  font-size: 1.35rem;
+}
+
 .kpi-label {
   font-size: 0.72rem;
   font-weight: 700;
