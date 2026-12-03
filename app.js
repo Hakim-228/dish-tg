@@ -137,6 +137,8 @@
     applyManualSatBtn: document.getElementById('apply-manual-sat-btn'),
     activeSatBadge: document.getElementById('active-sat-badge'),
     satUsageNote: document.getElementById('sat-usage-note'),
+    satZoneBadge: document.getElementById('sat-zone-badge'),
+    satRecoList: document.getElementById('sat-reco-list'),
     horizonAlert: document.getElementById('horizon-alert'),
     resPhrase: document.getElementById('res-phrase'),
     resAzimutVrai: document.getElementById('res-azimut-vrai'),
@@ -578,6 +580,134 @@
     mettreAJourLigneVisee(res.azimutVrai);
     mettreAJourBoussole(res);
     mettreAJourObstacles(res);
+    mettreAJourRecommandationsSatellites();
+  }
+
+  /**
+   * Identifie la région approximative au Togo selon les coordonnées (lat, lon)
+   * afin d'adapter la recommandation de satellites et de diamètre d'antenne.
+   */
+  function detecterZoneTogo(lat, lon) {
+    const dansTogo = lat >= 5.9 && lat <= 11.2 && lon >= -0.2 && lon <= 1.95;
+    if (!dansTogo) {
+      return { id: 'hors-togo', label: 'Hors Togo', pluieForte: false };
+    }
+    if (lat < 6.7) {
+      return { id: 'maritime', label: 'Sud-Togo (Maritime)', pluieForte: true };
+    }
+    if (lat < 8.3) {
+      return { id: 'plateaux', label: 'Plateaux', pluieForte: true };
+    }
+    if (lat < 9.25) {
+      return { id: 'centrale', label: 'Région Centrale', pluieForte: false };
+    }
+    if (lat < 10.15) {
+      return { id: 'kara', label: 'Région de la Kara', pluieForte: false };
+    }
+    return { id: 'savanes', label: 'Nord-Togo (Savanes)', pluieForte: false };
+  }
+
+  /**
+   * Calcule et affiche les 3 meilleurs satellites recommandés pour le lieu actif
+   * selon l'élévation réelle (dégagement obstacles) et la zone géographique.
+   */
+  function mettreAJourRecommandationsSatellites() {
+    if (!dom.satRecoList || !dom.satZoneBadge) return;
+
+    const zone = detecterZoneTogo(etat.lat, etat.lon);
+    dom.satZoneBadge.textContent = zone.label;
+
+    // Priorités régionales Togo (Canal+ 36E toujours fort; Nilesat 7W / Arabsat meilleurs au Nord; SES5 & Astra2F très bons partout)
+    const bonusParZone = {
+      'eutelsat-36': 45,
+      'ses-5': 30,
+      'astra-2f': 24,
+      'eutelsat-16a': 22,
+      'nilesat-7w': zone.id === 'savanes' || zone.id === 'kara' ? 28 : 14,
+      'eutelsat-7c': 18,
+      'amos-17': 16,
+      'arabsat-5a': zone.id === 'savanes' || zone.id === 'kara' ? 20 : 12,
+      'eutelsat-9b': 10,
+      'intelsat-35e': 5
+    };
+
+    const evalues = SATELLITES_TOGO.map((sat) => {
+      const calc = calculerPointageSatellite(etat.lat, etat.lon, sat.lon);
+      if (calc.elevation <= 5) {
+        return null;
+      }
+
+      // Score = élévation (angle haut = moins d'obstacles) + pertinence au Togo
+      const score = calc.elevation * 0.65 + (bonusParZone[sat.id] || 10);
+
+      let raison = '';
+      if (sat.id === 'eutelsat-36') {
+        raison = zone.pluieForte
+          ? 'N°1 Canal+ Afrique • Prendre 80 cm anti-pluie'
+          : 'N°1 Canal+ Afrique • Signal très stable (60–80 cm)';
+      } else if (sat.id === 'ses-5') {
+        raison = `Visée très haute (${calc.elevation.toFixed(0)}°) • Idéal toits en ville`;
+      } else if (sat.id === 'nilesat-7w') {
+        raison =
+          zone.id === 'savanes' || zone.id === 'kara'
+            ? 'Très capté au Nord-Togo • Chaînes arabes/FTA'
+            : 'Chaînes arabes & FTA • Prévoir 90–120 cm';
+      } else if (sat.id === 'astra-2f') {
+        raison = 'Bouquets anglophones • Bonne élévation';
+      } else if (sat.id === 'eutelsat-16a') {
+        raison = `Angle élevé (${calc.elevation.toFixed(0)}°) • Chaînes Afrique francophone`;
+      } else {
+        raison = `Azimut ${calc.azimutVrai.toFixed(0)}° • Signal dégagé`;
+      }
+
+      return { sat, calc, score, raison };
+    })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+
+    dom.satRecoList.innerHTML = '';
+
+    evalues.forEach(({ sat, calc, raison }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const estActif = Math.abs(etat.satLon - sat.lon) < 0.01;
+      btn.className = `sat-reco-btn ${estActif ? 'active' : ''}`;
+
+      const blocGauche = document.createElement('div');
+      blocGauche.className = 'sat-reco-main';
+
+      const nomEl = document.createElement('span');
+      nomEl.className = 'sat-reco-name';
+      nomEl.textContent = sat.nom;
+
+      const raisonEl = document.createElement('span');
+      raisonEl.className = 'sat-reco-reason';
+      raisonEl.textContent = raison;
+
+      blocGauche.appendChild(nomEl);
+      blocGauche.appendChild(raisonEl);
+
+      const elevEl = document.createElement('span');
+      elevEl.className = 'sat-reco-elev';
+      elevEl.textContent = `Élév. ${calc.elevation.toFixed(1)}°`;
+
+      btn.appendChild(blocGauche);
+      btn.appendChild(elevEl);
+
+      btn.addEventListener('click', function () {
+        dom.satSearchInput.value = '';
+        remplirListeSatellites('');
+        satelliteSelectionneId = sat.id;
+        dom.satSelect.value = sat.id;
+        dom.manualSatBox.classList.add('hidden');
+        etat.satLon = sat.lon;
+        dom.satUsageNote.textContent = sat.usage;
+        mettreAJourResultats();
+      });
+
+      dom.satRecoList.appendChild(btn);
+    });
   }
 
   // --------------------------------------------------------------------------

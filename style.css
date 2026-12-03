@@ -548,6 +548,98 @@ body {
   flex: 1;
 }
 
+/* Recommandation de satellites selon le lieu */
+.sat-reco-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.sat-reco-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sat-reco-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.sat-zone-badge {
+  background-color: var(--blue-soft);
+  color: var(--blue-pro);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.sat-reco-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sat-reco-btn {
+  width: 100%;
+  text-align: left;
+  background-color: #F8FAFC;
+  border: 1.5px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
+}
+
+.sat-reco-btn:hover {
+  border-color: var(--blue-pro);
+  background-color: var(--blue-soft);
+}
+
+.sat-reco-btn.active {
+  border-color: var(--green-pro);
+  background-color: var(--green-soft);
+}
+
+.sat-reco-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sat-reco-name {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.sat-reco-reason {
+  font-size: 0.72rem;
+  color: var(--text-gray);
+}
+
+.sat-reco-elev {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #009940;
+  background-color: #FFFFFF;
+  border: 1px solid rgba(0, 200, 83, 0.35);
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Champs Lat / Lon */
 .latlon-grid {
   display: grid;
