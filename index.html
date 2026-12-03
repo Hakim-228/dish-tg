@@ -77,6 +77,11 @@
       </button>
 
       <div class="sheet-content">
+        <!-- Bouton principal : MODE INSTALLATEUR GPS EN DIRECT -->
+        <button type="button" id="start-install-btn" class="btn-start-install">
+          🚀 DÉMARRER L'INSTALLATION (Mode GPS)
+        </button>
+
         <!-- Carte 1 : Votre adresse (Nominatim), GPS "Ma position", Historique & Lat/Lon -->
         <section class="pro-card">
           <div class="card-head">
@@ -358,6 +363,156 @@
       </div>
     </aside>
   </main>
+
+  <!-- Mode Installateur GPS — Guidage en direct plein soleil (Étape 1) -->
+  <div id="gps-installer-modal" class="gps-installer-modal hidden" role="dialog" aria-modal="true" aria-label="Mode Installateur GPS en direct">
+    <div class="gps-inst-header">
+      <div>
+        <span class="gps-inst-badge">📡 MODE INSTALLATEUR GPS</span>
+        <div class="gps-inst-sat" id="gps-inst-sat">Eutelsat 36B / 36C (36.0°E)</div>
+      </div>
+      <div class="gps-inst-header-btns">
+        <button type="button" id="gps-view-map-btn" class="btn-inst-map">🗺️ Voir carte</button>
+        <button type="button" id="gps-close-btn" class="btn-inst-close">✕ Quitter</button>
+      </div>
+    </div>
+
+    <!-- Bandeau GPS en direct -->
+    <div class="gps-live-banner" id="gps-live-banner" aria-live="polite">
+      📡 Recherche de votre position GPS en direct...
+    </div>
+
+    <!-- 3. Boussole + Réalité Augmentée simple (Vert ±3° / Orange-Rouge sinon) -->
+    <div class="gps-ar-box state-neutral" id="gps-ar-box" aria-live="polite">
+      <div class="gps-ar-main">
+        <div class="gps-ar-status" id="gps-ar-status">
+          🧭 Active la boussole du téléphone pour le guidage AR en direct
+        </div>
+        <div class="gps-ar-sub" id="gps-ar-sub">
+          Tiens le téléphone bien à plat devant la parabole.
+        </div>
+      </div>
+      <button type="button" id="gps-ar-sensor-btn" class="btn-ar-sensor">
+        🧭 Activer boussole AR
+      </button>
+    </div>
+
+    <!-- Cartes de guidage en TRÈS GROS caractères (fond blanc lisible au soleil) -->
+    <div class="gps-guidance-grid">
+      <!-- 1. Azimut + Grande flèche qui tourne -->
+      <div class="gps-guide-card gps-card-azimut">
+        <span class="gps-guide-label">TOURNE TON ANTENNE VERS :</span>
+        <div class="gps-azimut-row">
+          <div class="gps-azimut-text">
+            <div class="gps-huge-value" id="gps-inst-azimut">--°</div>
+            <div class="gps-guide-sub" id="gps-inst-dir">--</div>
+          </div>
+          <div class="gps-arrow-wrap">
+            <svg viewBox="0 0 120 120" class="gps-big-arrow-svg" aria-label="Flèche de direction">
+              <circle cx="60" cy="60" r="54" fill="#F8FAFC" stroke="#0F172A" stroke-width="3" />
+              <g id="gps-big-rose" transform="rotate(0 60 60)">
+                <text x="60" y="18" text-anchor="middle" fill="#FF3B30" font-size="11" font-weight="900">N</text>
+                <text x="104" y="64" text-anchor="middle" fill="#475569" font-size="10" font-weight="800">E</text>
+                <text x="60" y="109" text-anchor="middle" fill="#475569" font-size="10" font-weight="800">S</text>
+                <text x="16" y="64" text-anchor="middle" fill="#475569" font-size="10" font-weight="800">O</text>
+              </g>
+              <g id="gps-big-arrow" transform="rotate(0 60 60)">
+                <line x1="60" y1="92" x2="60" y2="28" stroke="#00C853" stroke-width="9" stroke-linecap="round" />
+                <polygon points="60,14 78,42 60,34 42,42" fill="#00C853" stroke="#064E3B" stroke-width="2" />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Élévation + Jauge visuelle -->
+      <div class="gps-guide-card">
+        <span class="gps-guide-label">ÉLÉVATION :</span>
+        <div class="gps-huge-value" id="gps-inst-elev-phrase">Lève à --°</div>
+        <div class="elev-gauge-track" aria-label="Jauge d'élévation">
+          <div class="elev-gauge-fill" id="gps-elev-fill" style="width: 50%;"></div>
+        </div>
+        <div class="elev-gauge-scale">
+          <span>0° (horizon)</span>
+          <span>45°</span>
+          <span>90° (zénith)</span>
+        </div>
+      </div>
+
+      <!-- 3. Skew LNB + Petit schéma -->
+      <div class="gps-guide-card gps-card-row">
+        <div>
+          <span class="gps-guide-label">SKEW LNB :</span>
+          <div class="gps-huge-value" id="gps-inst-skew">Tourne à --°</div>
+          <div class="gps-guide-sub" id="gps-inst-skew-sens">Vue de derrière</div>
+        </div>
+        <svg viewBox="0 0 110 110" class="gps-lnb-mini-svg" aria-label="Schéma tête LNB">
+          <circle cx="55" cy="55" r="44" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2.5" />
+          <line x1="55" y1="8" x2="55" y2="17" stroke="#FF3B30" stroke-width="3" />
+          <g id="gps-lnb-rotor" transform="rotate(0 55 55)">
+            <rect x="46" y="30" width="18" height="36" rx="9" fill="#0B5FFF" stroke="#0F172A" stroke-width="2" />
+            <circle cx="55" cy="40" r="5" fill="#FFFFFF" />
+            <line x1="55" y1="66" x2="55" y2="86" stroke="#0F172A" stroke-width="4" stroke-linecap="round" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 4. Distance au satellite -->
+      <div class="gps-guide-card">
+        <span class="gps-guide-label">DISTANCE AU SATELLITE :</span>
+        <div class="gps-huge-value" id="gps-inst-dist">-- km</div>
+        <div class="gps-guide-sub">Orbite géostationnaire (35 786 km altitude)</div>
+      </div>
+    </div>
+
+    <!-- 4. Étapes guidées (avec coches interactives / automatiques) -->
+    <section class="gps-steps-card" aria-label="Étapes guidées">
+      <h3 class="gps-steps-title">ÉTAPES GUIDÉES</h3>
+      <div class="gps-steps-list">
+        <button type="button" class="gps-step-item" id="step-1-btn">
+          <span class="step-icon" id="step-1-icon">⏳</span>
+          <span id="step-1-text">Étape 1 : Position GPS trouvée</span>
+        </button>
+        <button type="button" class="gps-step-item" id="step-2-btn">
+          <span class="step-icon" id="step-2-icon">⏳</span>
+          <span id="step-2-text">Étape 2 : Mets le mât droit</span>
+        </button>
+        <button type="button" class="gps-step-item" id="step-3-btn">
+          <span class="step-icon" id="step-3-icon">⏳</span>
+          <span id="step-3-text">Étape 3 : Tourne à --°</span>
+        </button>
+        <button type="button" class="gps-step-item" id="step-4-btn">
+          <span class="step-icon" id="step-4-icon">⏳</span>
+          <span id="step-4-text">Étape 4 : Lève à --° + Cherche le signal</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 5. Bouton "J'AI TROUVÉ LE SIGNAL" + Photo optionnelle + Rapport -->
+    <section class="gps-finish-card">
+      <div class="gps-photo-row">
+        <label for="gps-photo-input" class="btn-photo-label">
+          📷 Ajouter une photo de l'antenne (optionnel)
+        </label>
+        <input type="file" id="gps-photo-input" accept="image/*" capture="environment" class="hidden">
+        <img id="gps-photo-preview" class="gps-photo-preview hidden" alt="Aperçu photo installation">
+      </div>
+
+      <button type="button" id="gps-signal-found-btn" class="btn-signal-found">
+        ✅ J'AI TROUVÉ LE SIGNAL
+      </button>
+
+      <!-- Rapport généré après validation -->
+      <div id="gps-report-box" class="gps-report-box hidden" aria-live="polite">
+        <div class="gps-report-title">📄 RAPPORT D'INSTALLATION ENREGISTRÉ</div>
+        <div class="gps-report-text" id="gps-report-text"></div>
+        <div class="gps-report-actions">
+          <button type="button" id="gps-copy-report-btn" class="btn-report-copy">📋 Copier le rapport</button>
+          <button type="button" id="gps-wa-report-btn" class="btn-report-wa">📲 Partager WhatsApp</button>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <!-- Fenêtre modale Aide -->
   <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">

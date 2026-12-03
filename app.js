@@ -97,7 +97,18 @@
     capteurActif: false,
     obstaclesActifs: false,
     hauteurAntenneM: 3,
-    distanceObstacleM: 50
+    distanceObstacleM: 50,
+    installateurGpsActif: false,
+    watchIdGps: null,
+    liveLat: null,
+    liveLon: null,
+    livePrecision: 15,
+    liveLieuNom: 'Votre position',
+    arCapteurActif: false,
+    arCap: null,
+    etapesValidees: { 1: false, 2: false, 3: false, 4: false },
+    photoNom: null,
+    dernierRapportTexte: ''
   };
 
   // Objets Leaflet
@@ -105,6 +116,9 @@
   let marqueurRouge = null;
   let cerclePortee = null;
   let cerclePrecisionGps = null;
+  let cercleLiveUser = null;
+  let pointLiveUser = null;
+  let ligneVerteLive = null;
   let ligneVerte = null;
   let flecheLigne = null;
   let etiquetteDistance = null;
@@ -181,7 +195,46 @@
     obstacleDRange: document.getElementById('obstacle-d-range'),
     obstacleSummary: document.getElementById('obstacle-summary'),
     osmStatusText: document.getElementById('osm-status-text'),
-    osmList: document.getElementById('osm-list')
+    osmList: document.getElementById('osm-list'),
+    startInstallBtn: document.getElementById('start-install-btn'),
+    gpsInstallerModal: document.getElementById('gps-installer-modal'),
+    gpsViewMapBtn: document.getElementById('gps-view-map-btn'),
+    gpsCloseBtn: document.getElementById('gps-close-btn'),
+    gpsInstSat: document.getElementById('gps-inst-sat'),
+    gpsLiveBanner: document.getElementById('gps-live-banner'),
+    gpsArBox: document.getElementById('gps-ar-box'),
+    gpsArStatus: document.getElementById('gps-ar-status'),
+    gpsArSub: document.getElementById('gps-ar-sub'),
+    gpsArSensorBtn: document.getElementById('gps-ar-sensor-btn'),
+    gpsInstAzimut: document.getElementById('gps-inst-azimut'),
+    gpsInstDir: document.getElementById('gps-inst-dir'),
+    gpsBigRose: document.getElementById('gps-big-rose'),
+    gpsBigArrow: document.getElementById('gps-big-arrow'),
+    gpsInstElevPhrase: document.getElementById('gps-inst-elev-phrase'),
+    gpsElevFill: document.getElementById('gps-elev-fill'),
+    gpsInstSkew: document.getElementById('gps-inst-skew'),
+    gpsInstSkewSens: document.getElementById('gps-inst-skew-sens'),
+    gpsLnbRotor: document.getElementById('gps-lnb-rotor'),
+    gpsInstDist: document.getElementById('gps-inst-dist'),
+    step1Btn: document.getElementById('step-1-btn'),
+    step1Icon: document.getElementById('step-1-icon'),
+    step1Text: document.getElementById('step-1-text'),
+    step2Btn: document.getElementById('step-2-btn'),
+    step2Icon: document.getElementById('step-2-icon'),
+    step2Text: document.getElementById('step-2-text'),
+    step3Btn: document.getElementById('step-3-btn'),
+    step3Icon: document.getElementById('step-3-icon'),
+    step3Text: document.getElementById('step-3-text'),
+    step4Btn: document.getElementById('step-4-btn'),
+    step4Icon: document.getElementById('step-4-icon'),
+    step4Text: document.getElementById('step-4-text'),
+    gpsPhotoInput: document.getElementById('gps-photo-input'),
+    gpsPhotoPreview: document.getElementById('gps-photo-preview'),
+    gpsSignalFoundBtn: document.getElementById('gps-signal-found-btn'),
+    gpsReportBox: document.getElementById('gps-report-box'),
+    gpsReportText: document.getElementById('gps-report-text'),
+    gpsCopyReportBtn: document.getElementById('gps-copy-report-btn'),
+    gpsWaReportBtn: document.getElementById('gps-wa-report-btn')
   };
 
   // --------------------------------------------------------------------------
@@ -613,6 +666,9 @@
     mettreAJourObstacles(res);
     mettreAJourRecommandationsSatellites();
     mettreAJourDiametreEtQualite(res);
+    if (etat.installateurGpsActif) {
+      mettreAJourGuidageInstallateur();
+    }
   }
 
   /**
@@ -1642,7 +1698,477 @@
   }
 
   // --------------------------------------------------------------------------
-  // 9. Démarrage
+  // 9. Mode Installateur GPS — AR, Étapes guidées & Rapport (Étape 2)
+  // --------------------------------------------------------------------------
+  const CLE_RAPPORTS = 'dishpointer_tg_rapports_v1';
+  let dernierReverseLat = null;
+  let dernierReverseLon = null;
+
+  async function resoudreLieuLiveNominatim(lat, lon) {
+    if (
+      dernierReverseLat !== null &&
+      Math.abs(lat - dernierReverseLat) < 0.0015 &&
+      Math.abs(lon - dernierReverseLon) < 0.0015
+    ) {
+      return;
+    }
+    dernierReverseLat = lat;
+    dernierReverseLon = lon;
+
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/reverse');
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('lat', String(lat));
+      url.searchParams.set('lon', String(lon));
+      url.searchParams.set('accept-language', 'fr');
+
+      const rep = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' }
+      });
+      if (!rep.ok) return;
+      const data = await rep.json();
+      const addr = data.address || {};
+      const lieu =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.quarter ||
+        addr.village ||
+        addr.town ||
+        addr.city ||
+        addr.state;
+      if (lieu) {
+        etat.liveLieuNom = lieu;
+        mettreAJourGuidageInstallateur();
+      }
+    } catch (_e) {
+      // Conserver le libellé par défaut si hors ligne
+    }
+  }
+
+  function mettreAJourCercleLiveCarte(lat, lon, precision, azimutVrai) {
+    if (!map) return;
+
+    if (!cercleLiveUser) {
+      cercleLiveUser = L.circle([lat, lon], {
+        radius: Math.max(5, precision),
+        color: '#0B5FFF',
+        weight: 2,
+        opacity: 0.85,
+        fillColor: '#0B5FFF',
+        fillOpacity: 0.22,
+        interactive: false
+      }).addTo(map);
+    } else {
+      cercleLiveUser.setLatLng([lat, lon]);
+      cercleLiveUser.setRadius(Math.max(5, precision));
+    }
+
+    if (!pointLiveUser) {
+      pointLiveUser = L.circleMarker([lat, lon], {
+        radius: 6,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: '#0B5FFF',
+        fillOpacity: 1,
+        interactive: false
+      }).addTo(map);
+    } else {
+      pointLiveUser.setLatLng([lat, lon]);
+    }
+
+    const arriveeLive = calculerPointDestination(lat, lon, azimutVrai, 250);
+    if (!ligneVerteLive) {
+      ligneVerteLive = L.polyline([[lat, lon], arriveeLive], {
+        color: '#00C853',
+        weight: 3.5,
+        dashArray: '6, 5',
+        opacity: 0.9,
+        interactive: false
+      }).addTo(map);
+    } else {
+      ligneVerteLive.setLatLngs([[lat, lon], arriveeLive]);
+    }
+  }
+
+  function nettoyerCouchesLiveCarte() {
+    if (!map) return;
+    if (cercleLiveUser) {
+      map.removeLayer(cercleLiveUser);
+      cercleLiveUser = null;
+    }
+    if (pointLiveUser) {
+      map.removeLayer(pointLiveUser);
+      pointLiveUser = null;
+    }
+    if (ligneVerteLive) {
+      map.removeLayer(ligneVerteLive);
+      ligneVerteLive = null;
+    }
+  }
+
+  function mettreAJourEtapesGuidees(c) {
+    // Étape 1 : automatique dès qu'une position GPS live est reçue
+    etat.etapesValidees[1] = etat.liveLat !== null;
+
+    const majBoutonEtape = (num, texte) => {
+      const btn = dom[`step${num}Btn`];
+      const icon = dom[`step${num}Icon`];
+      const txt = dom[`step${num}Text`];
+      const fait = Boolean(etat.etapesValidees[num]);
+      if (btn) btn.classList.toggle('done', fait);
+      if (icon) icon.textContent = fait ? '✅' : '⏳';
+      if (txt) txt.textContent = texte;
+    };
+
+    majBoutonEtape(1, 'Étape 1 : Position GPS trouvée');
+    majBoutonEtape(2, 'Étape 2 : Mets le mât droit');
+    majBoutonEtape(3, `Étape 3 : Tourne à ${c.azimutVrai.toFixed(0)}°`);
+    majBoutonEtape(4, `Étape 4 : Lève à ${c.elevation.toFixed(0)}° + Cherche le signal`);
+  }
+
+  function mettreAJourBoussoleAR(c) {
+    const cap = etat.arCapteurActif && etat.arCap !== null ? etat.arCap : null;
+
+    if (cap === null) {
+      if (dom.gpsBigRose) dom.gpsBigRose.setAttribute('transform', 'rotate(0 60 60)');
+      if (dom.gpsBigArrow) {
+        dom.gpsBigArrow.setAttribute('transform', `rotate(${c.azimutVrai.toFixed(1)} 60 60)`);
+      }
+      dom.gpsArBox.className = 'gps-ar-box state-neutral';
+      dom.gpsArStatus.textContent = `🧭 Vise ${c.azimutVrai.toFixed(0)}° (${c.direction})`;
+      dom.gpsArSub.textContent = 'Appuie sur « Activer boussole AR » pour le guidage vert/rouge en direct.';
+      return;
+    }
+
+    // Rotation de la rose et de la flèche par rapport au cap réel du téléphone
+    const diff = ((c.azimutVrai - cap + 540) % 360) - 180;
+    const absDiff = Math.abs(diff);
+
+    if (dom.gpsBigRose) {
+      dom.gpsBigRose.setAttribute('transform', `rotate(${(-cap).toFixed(1)} 60 60)`);
+    }
+    if (dom.gpsBigArrow) {
+      dom.gpsBigArrow.setAttribute('transform', `rotate(${diff.toFixed(1)} 60 60)`);
+    }
+
+    dom.gpsArBox.classList.remove('state-neutral', 'state-ok', 'state-warn', 'state-far');
+    if (absDiff <= 3) {
+      dom.gpsArBox.classList.add('state-ok');
+      dom.gpsArStatus.textContent = "✅ BONNE DIRECTION ! BLOQUE L'ANTENNE";
+      dom.gpsArSub.textContent = `Alignement parfait (${c.azimutVrai.toFixed(1)}°, écart ${absDiff.toFixed(1)}°).`;
+      etat.etapesValidees[3] = true;
+    } else if (absDiff <= 30) {
+      dom.gpsArBox.classList.add('state-warn');
+      dom.gpsArStatus.textContent =
+        diff > 0
+          ? `➡️ Tourne vers la droite (+${absDiff.toFixed(0)}°)`
+          : `⬅️ Tourne vers la gauche (-${absDiff.toFixed(0)}°)`;
+      dom.gpsArSub.textContent = `Cap actuel : ${cap.toFixed(0)}° • Cible : ${c.azimutVrai.toFixed(0)}°`;
+    } else {
+      dom.gpsArBox.classList.add('state-far');
+      dom.gpsArStatus.textContent =
+        diff > 0
+          ? `➡️ Tourne vers la droite (${absDiff.toFixed(0)}°)`
+          : `⬅️ Tourne vers la gauche (${absDiff.toFixed(0)}°)`;
+      dom.gpsArSub.textContent = `Encore loin de l’axe • Cap ${cap.toFixed(0)}° → Cible ${c.azimutVrai.toFixed(0)}°`;
+    }
+  }
+
+  function surOrientationAR(e) {
+    let cap = null;
+    if (typeof e.webkitCompassHeading === 'number') {
+      cap = e.webkitCompassHeading;
+    } else if (e.alpha !== null) {
+      cap = (360 - e.alpha) % 360;
+    }
+    if (cap !== null && !Number.isNaN(cap)) {
+      etat.arCap = cap;
+      mettreAJourGuidageInstallateur();
+    }
+  }
+
+  async function activerBoussoleAR(silencieux) {
+    if (etat.arCapteurActif && !silencieux) {
+      etat.arCapteurActif = false;
+      etat.arCap = null;
+      window.removeEventListener('deviceorientationabsolute', surOrientationAR);
+      window.removeEventListener('deviceorientation', surOrientationAR);
+      dom.gpsArSensorBtn.textContent = '🧭 Activer boussole AR';
+      mettreAJourGuidageInstallateur();
+      return;
+    }
+
+    if (
+      typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function'
+    ) {
+      if (silencieux) return; // iOS nécessite un clic explicite sur le bouton
+      try {
+        const perm = await DeviceOrientationEvent.requestPermission();
+        if (perm !== 'granted') {
+          dom.gpsArSub.textContent = 'Permission boussole refusée sur cet appareil.';
+          return;
+        }
+      } catch (_err) {
+        return;
+      }
+    }
+
+    if (!('DeviceOrientationEvent' in window)) {
+      if (!silencieux) {
+        dom.gpsArSub.textContent = 'Capteur magnétique indisponible sur cet appareil.';
+      }
+      return;
+    }
+
+    etat.arCapteurActif = true;
+    window.addEventListener('deviceorientationabsolute', surOrientationAR);
+    window.addEventListener('deviceorientation', surOrientationAR);
+    dom.gpsArSensorBtn.textContent = '🧭 Boussole AR active';
+    mettreAJourGuidageInstallateur();
+  }
+
+  function mettreAJourGuidageInstallateur() {
+    const latUse = etat.liveLat !== null ? etat.liveLat : etat.lat;
+    const lonUse = etat.liveLon !== null ? etat.liveLon : etat.lon;
+    const c = calculerPointageSatellite(latUse, lonUse, etat.satLon);
+
+    const satActif = SATELLITES_TOGO.find((s) => Math.abs(s.lon - etat.satLon) < 0.01);
+    dom.gpsInstSat.textContent = satActif
+      ? satActif.nom
+      : `Satellite ${formaterSatLon(etat.satLon)}`;
+
+    if (etat.liveLat !== null) {
+      dom.gpsLiveBanner.textContent = `📍 Tu es à ${etat.liveLieuNom} — Lat ${latUse.toFixed(4)}, Lon ${lonUse.toFixed(4)} — Précision ${etat.livePrecision}m`;
+    }
+
+    // Guidage gros chiffres
+    dom.gpsInstAzimut.textContent = `${c.azimutVrai.toFixed(0)}°`;
+    dom.gpsInstDir.textContent = `${c.direction} (Mag ${c.azimutMagnetique.toFixed(0)}°)`;
+
+    const elevClamp = Math.max(0, Math.min(90, c.elevation));
+    dom.gpsInstElevPhrase.textContent =
+      c.elevation > 0
+        ? `Lève à ${c.elevation.toFixed(0)}°`
+        : 'Satellite sous l’horizon';
+    dom.gpsElevFill.style.width = `${((elevClamp / 90) * 100).toFixed(1)}%`;
+
+    const skewVal = c.skewLnb > 0 ? `+${c.skewLnb.toFixed(0)}` : c.skewLnb.toFixed(0);
+    dom.gpsInstSkew.textContent = `Tourne à ${skewVal}°`;
+    dom.gpsInstSkewSens.textContent =
+      c.skewLnb < 0 ? 'Sens anti-horaire (gauche)' : 'Sens horaire (droite)';
+    if (dom.gpsLnbRotor) {
+      dom.gpsLnbRotor.setAttribute('transform', `rotate(${c.skewLnb.toFixed(1)} 55 55)`);
+    }
+
+    dom.gpsInstDist.textContent = `${Math.round(c.distanceKm).toLocaleString('fr-FR')} km`;
+
+    // Mettre à jour AR + 4 étapes + couches carte
+    mettreAJourBoussoleAR(c);
+    mettreAJourEtapesGuidees(c);
+
+    if (etat.liveLat !== null && etat.liveLon !== null) {
+      mettreAJourCercleLiveCarte(
+        etat.liveLat,
+        etat.liveLon,
+        etat.livePrecision,
+        c.azimutVrai
+      );
+    }
+  }
+
+  function enregistrerRapportInstallation() {
+    const latUse = etat.liveLat !== null ? etat.liveLat : etat.lat;
+    const lonUse = etat.liveLon !== null ? etat.liveLon : etat.lon;
+    const c = calculerPointageSatellite(latUse, lonUse, etat.satLon);
+
+    etat.etapesValidees[2] = true;
+    etat.etapesValidees[3] = true;
+    etat.etapesValidees[4] = true;
+    mettreAJourEtapesGuidees(c);
+
+    const satActif = SATELLITES_TOGO.find((s) => Math.abs(s.lon - etat.satLon) < 0.01);
+    const nomSatCourt = satActif
+      ? satActif.nom.split('(')[0].trim()
+      : `Sat ${formaterSatLon(etat.satLon)}`;
+
+    const lieu = etat.liveLat !== null ? etat.liveLieuNom : 'Position carte';
+    const rapportCourt = `Installation à ${lieu} - ${nomSatCourt} - ${c.azimutVrai.toFixed(0)}° / ${c.elevation.toFixed(0)}° - Réussie`;
+
+    const dateStr = new Date().toLocaleString('fr-FR');
+    const entree = {
+      rapport: rapportCourt,
+      lieu,
+      lat: Number(latUse.toFixed(5)),
+      lon: Number(lonUse.toFixed(5)),
+      satellite: satActif ? satActif.nom : formaterSatLon(etat.satLon),
+      azimut: Number(c.azimutVrai.toFixed(1)),
+      elevation: Number(c.elevation.toFixed(1)),
+      skew: Number(c.skewLnb.toFixed(1)),
+      date: dateStr,
+      photo: etat.photoNom || null
+    };
+
+    try {
+      const brut = localStorage.getItem(CLE_RAPPORTS);
+      const liste = brut ? JSON.parse(brut) : [];
+      const maj = Array.isArray(liste) ? liste : [];
+      maj.unshift(entree);
+      localStorage.setItem(CLE_RAPPORTS, JSON.stringify(maj.slice(0, 20)));
+    } catch (_e) {
+      // Ignorer si localStorage bloqué
+    }
+
+    etat.dernierRapportTexte =
+      `✅ ${rapportCourt}\n` +
+      `GPS : ${entree.lat}, ${entree.lon} | Skew : ${entree.skew}°\n` +
+      `Date : ${dateStr}` +
+      (entree.photo ? `\nPhoto : ${entree.photo}` : '');
+
+    dom.gpsReportText.textContent = rapportCourt;
+    dom.gpsReportBox.classList.remove('hidden');
+  }
+
+  function demarrerInstallationGPS() {
+    etat.installateurGpsActif = true;
+    dom.gpsInstallerModal.classList.remove('hidden');
+    mettreAJourGuidageInstallateur();
+
+    // Tenter d'activer la boussole AR automatiquement si pas besoin de prompt iOS
+    activerBoussoleAR(true);
+
+    if (!('geolocation' in navigator)) {
+      dom.gpsLiveBanner.textContent =
+        '⚠️ GPS non disponible sur ce navigateur — calcul basé sur le marqueur carte.';
+      return;
+    }
+
+    if (etat.watchIdGps === null) {
+      dom.gpsLiveBanner.textContent =
+        '📡 Recherche de votre position GPS en direct...';
+      etat.watchIdGps = navigator.geolocation.watchPosition(
+        function (pos) {
+          etat.liveLat = pos.coords.latitude;
+          etat.liveLon = pos.coords.longitude;
+          etat.livePrecision = Math.max(5, Math.round(pos.coords.accuracy || 15));
+
+          // Important : on NE déplace PAS le marqueur rouge verrouillé !
+          resoudreLieuLiveNominatim(etat.liveLat, etat.liveLon);
+          mettreAJourGuidageInstallateur();
+        },
+        function (err) {
+          let msg = 'Signal GPS en direct indisponible.';
+          if (err.code === 1) msg = 'Autorisation GPS refusée pour le suivi en direct.';
+          else if (err.code === 3) msg = 'GPS lent — sortez à l’extérieur pour plus de précision.';
+          dom.gpsLiveBanner.textContent = `⚠️ ${msg}`;
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 2000
+        }
+      );
+    }
+  }
+
+  function arreterInstallationGPS() {
+    etat.installateurGpsActif = false;
+    dom.gpsInstallerModal.classList.add('hidden');
+
+    if (etat.watchIdGps !== null && 'geolocation' in navigator) {
+      navigator.geolocation.clearWatch(etat.watchIdGps);
+      etat.watchIdGps = null;
+    }
+    if (etat.arCapteurActif) {
+      etat.arCapteurActif = false;
+      etat.arCap = null;
+      window.removeEventListener('deviceorientationabsolute', surOrientationAR);
+      window.removeEventListener('deviceorientation', surOrientationAR);
+      dom.gpsArSensorBtn.textContent = '🧭 Activer boussole AR';
+    }
+    nettoyerCouchesLiveCarte();
+  }
+
+  function initialiserModeInstallateurGPS() {
+    if (dom.startInstallBtn) {
+      dom.startInstallBtn.addEventListener('click', demarrerInstallationGPS);
+    }
+    if (dom.gpsCloseBtn) {
+      dom.gpsCloseBtn.addEventListener('click', arreterInstallationGPS);
+    }
+    if (dom.gpsViewMapBtn) {
+      dom.gpsViewMapBtn.addEventListener('click', function () {
+        dom.gpsInstallerModal.classList.add('hidden');
+        if (map && etat.liveLat !== null && etat.liveLon !== null) {
+          map.setView([etat.liveLat, etat.liveLon], Math.max(map.getZoom(), 17));
+        }
+      });
+    }
+    if (dom.gpsArSensorBtn) {
+      dom.gpsArSensorBtn.addEventListener('click', function () {
+        activerBoussoleAR(false);
+      });
+    }
+
+    // Étapes guidées cliquables (2, 3, 4)
+    [2, 3, 4].forEach((n) => {
+      const btn = dom[`step${n}Btn`];
+      if (btn) {
+        btn.addEventListener('click', function () {
+          etat.etapesValidees[n] = !etat.etapesValidees[n];
+          mettreAJourGuidageInstallateur();
+        });
+      }
+    });
+
+    // Photo optionnelle de l'installation
+    if (dom.gpsPhotoInput) {
+      dom.gpsPhotoInput.addEventListener('change', function () {
+        const fichier = this.files && this.files[0];
+        if (!fichier) return;
+        etat.photoNom = fichier.name;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          dom.gpsPhotoPreview.src = ev.target.result;
+          dom.gpsPhotoPreview.classList.remove('hidden');
+        };
+        reader.readAsDataURL(fichier);
+      });
+    }
+
+    if (dom.gpsSignalFoundBtn) {
+      dom.gpsSignalFoundBtn.addEventListener('click', enregistrerRapportInstallation);
+    }
+
+    if (dom.gpsCopyReportBtn) {
+      dom.gpsCopyReportBtn.addEventListener('click', async function () {
+        const txt = etat.dernierRapportTexte || dom.gpsReportText.textContent;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(txt);
+            dom.gpsCopyReportBtn.textContent = '✅ Copié !';
+            setTimeout(() => {
+              dom.gpsCopyReportBtn.textContent = '📋 Copier le rapport';
+            }, 2000);
+            return;
+          }
+        } catch (_e) {
+          // Fallback ci-dessous
+        }
+        window.prompt('Copiez le rapport :', txt);
+      });
+    }
+
+    if (dom.gpsWaReportBtn) {
+      dom.gpsWaReportBtn.addEventListener('click', function () {
+        const txt = etat.dernierRapportTexte || dom.gpsReportText.textContent;
+        window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. Démarrage
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', function () {
     lireParametresURL();
@@ -1665,6 +2191,7 @@
     initialiserInterface();
     initialiserAdresseEtGPS();
     initialiserOutilsPro();
+    initialiserModeInstallateurGPS();
     initialiserCarte();
     mettreAJourEtatVerrou();
 

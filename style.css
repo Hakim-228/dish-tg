@@ -1149,6 +1149,446 @@ body {
   white-space: nowrap;
 }
 
+/* --------------------------------------------------------------------------
+   MODE INSTALLATEUR GPS EN DIRECT (Bouton principal + Écran plein soleil)
+   -------------------------------------------------------------------------- */
+.btn-start-install {
+  width: 100%;
+  border: none;
+  border-radius: 16px;
+  padding: 15px 16px;
+  background: linear-gradient(135deg, #00C853, #009940);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.96rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 200, 83, 0.28);
+  transition: transform 0.14s ease, filter 0.15s ease;
+}
+
+.btn-start-install:hover {
+  filter: brightness(1.05);
+}
+
+.btn-start-install:active {
+  transform: scale(0.98);
+}
+
+.gps-installer-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  padding: 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gps-inst-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 3px solid #0F172A;
+  padding-bottom: 10px;
+}
+
+.gps-inst-badge {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: var(--blue-pro);
+  letter-spacing: 0.03em;
+}
+
+.gps-inst-sat {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #0F172A;
+}
+
+.gps-inst-header-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-inst-map {
+  border: 2px solid #0B5FFF;
+  background-color: #EEF4FF;
+  color: #0B5FFF;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.btn-inst-close {
+  border: none;
+  background-color: #0F172A;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 900;
+  padding: 10px 16px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.gps-live-banner {
+  background-color: #EEF4FF;
+  border: 2px solid #0B5FFF;
+  color: #0F172A;
+  font-size: 0.92rem;
+  font-weight: 800;
+  padding: 11px 14px;
+  border-radius: 14px;
+}
+
+.gps-guidance-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 800px) {
+  .gps-guidance-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.gps-guide-card {
+  background-color: #FFFFFF;
+  border: 3px solid #0F172A;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gps-card-azimut {
+  background-color: #F0FDF4;
+  border-color: #00A844;
+}
+
+.gps-card-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gps-guide-label {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #475569;
+  letter-spacing: 0.03em;
+}
+
+.gps-huge-value {
+  font-size: 2.35rem;
+  font-weight: 900;
+  color: #0F172A;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+}
+
+.gps-guide-sub {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #1E293B;
+}
+
+.gps-azimut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gps-arrow-wrap {
+  flex-shrink: 0;
+}
+
+.gps-big-arrow-svg {
+  width: 104px;
+  height: 104px;
+}
+
+#gps-big-arrow {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.elev-gauge-track {
+  width: 100%;
+  height: 22px;
+  background-color: #E2E8F0;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 2px solid #0F172A;
+  margin-top: 4px;
+}
+
+.elev-gauge-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0B5FFF, #00C853);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.elev-gauge-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.gps-lnb-mini-svg {
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+}
+
+#gps-lnb-rotor {
+  transition: transform 0.3s ease;
+}
+
+#gps-big-rose {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 3. Boussole + Réalité Augmentée simple (Vert ±3° / Orange / Rouge) */
+.gps-ar-box {
+  border-radius: 18px;
+  padding: 14px 16px;
+  border: 3px solid #0F172A;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.gps-ar-box.state-neutral {
+  background-color: #F8FAFC;
+  border-color: #64748B;
+  color: #0F172A;
+}
+
+.gps-ar-box.state-ok {
+  background-color: #00C853;
+  border-color: #064E3B;
+  color: #FFFFFF;
+}
+
+.gps-ar-box.state-warn {
+  background-color: #F97316;
+  border-color: #7C2D12;
+  color: #FFFFFF;
+}
+
+.gps-ar-box.state-far {
+  background-color: #FF3B30;
+  border-color: #7F1D1D;
+  color: #FFFFFF;
+}
+
+.gps-ar-status {
+  font-size: 1.2rem;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.gps-ar-sub {
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-top: 3px;
+  opacity: 0.95;
+}
+
+.btn-ar-sensor {
+  border: 2px solid #0F172A;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  padding: 10px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+/* 4. Étapes guidées */
+.gps-steps-card {
+  background-color: #F8FAFC;
+  border: 2.5px solid #0F172A;
+  border-radius: 18px;
+  padding: 14px;
+}
+
+.gps-steps-title {
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: #0F172A;
+  margin-bottom: 10px;
+  letter-spacing: 0.03em;
+}
+
+.gps-steps-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 800px) {
+  .gps-steps-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.gps-step-item {
+  width: 100%;
+  text-align: left;
+  border: 2px solid #CBD5E1;
+  background-color: #FFFFFF;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0F172A;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.gps-step-item.done {
+  background-color: #E8FBF0;
+  border-color: #00C853;
+  color: #064E3B;
+}
+
+.step-icon {
+  font-size: 1.2rem;
+}
+
+/* 5. Bouton "J'AI TROUVÉ LE SIGNAL" + Photo + Rapport */
+.gps-finish-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+
+.gps-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.btn-photo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #EEF4FF;
+  border: 2px dashed #0B5FFF;
+  color: #0B5FFF;
+  font-size: 0.92rem;
+  font-weight: 800;
+  padding: 12px 16px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.gps-photo-preview {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 2px solid #0F172A;
+}
+
+.btn-signal-found {
+  width: 100%;
+  border: 3px solid #064E3B;
+  background-color: #00C853;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 900;
+  padding: 18px 20px;
+  border-radius: 18px;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 200, 83, 0.35);
+}
+
+.btn-signal-found:active {
+  transform: scale(0.98);
+}
+
+.gps-report-box {
+  background-color: #F0FDF4;
+  border: 3px solid #00A844;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gps-report-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #065F46;
+}
+
+.gps-report-text {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #0F172A;
+  background-color: #FFFFFF;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid #BBF7D0;
+}
+
+.gps-report-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-report-copy,
+.btn-report-wa {
+  border: none;
+  border-radius: 12px;
+  padding: 12px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  cursor: pointer;
+}
+
+.btn-report-copy {
+  background-color: #0B5FFF;
+}
+
+.btn-report-wa {
+  background-color: #16A34A;
+}
+
 /* Modale d'aide */
 .modal-backdrop {
   position: fixed;
