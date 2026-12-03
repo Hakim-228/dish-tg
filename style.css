@@ -232,6 +232,18 @@ body {
   transform: scale(0.97);
 }
 
+.map-pill-btn.locked {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  border-color: #334155;
+}
+
+.map-pill-btn.unlocked {
+  background-color: var(--green-pro);
+  color: #FFFFFF;
+  border-color: #00A844;
+}
+
 .map-tip-pill {
   position: absolute;
   bottom: 18px;

@@ -91,6 +91,8 @@
     satLon: 36.0,
     coucheActive: 'hybride',
     derniereMajPulse: 0,
+    positionVerrouillee: true,
+    gpsPrecisionM: 15,
     capTelephone: null,
     capteurActif: false,
     obstaclesActifs: false,
@@ -102,6 +104,7 @@
   let map = null;
   let marqueurRouge = null;
   let cerclePortee = null;
+  let cerclePrecisionGps = null;
   let ligneVerte = null;
   let flecheLigne = null;
   let etiquetteDistance = null;
@@ -114,6 +117,8 @@
     helpBtn: document.getElementById('help-btn'),
     helpModal: document.getElementById('help-modal'),
     closeHelpBtn: document.getElementById('close-help-btn'),
+    lockPosBtn: document.getElementById('lock-pos-btn'),
+    mapTipPill: document.getElementById('map-tip-pill'),
     centerMarkerBtn: document.getElementById('center-marker-btn'),
     streetviewBtn: document.getElementById('streetview-btn'),
     resultsSheet: document.getElementById('results-sheet'),
@@ -380,25 +385,38 @@
     };
     couchesCarte[etat.coucheActive].addTo(map);
 
-    // Cercle de portée autour de la parabole (rayon 100 m)
+    // Cercle de portée autour de la parabole (rayon 100 m, non interactif)
     cerclePortee = L.circle([etat.lat, etat.lon], {
       radius: 100,
       color: '#0B5FFF',
-      weight: 1.8,
-      opacity: 0.75,
+      weight: 1.5,
+      opacity: 0.5,
       fillColor: '#0B5FFF',
-      fillOpacity: 0.08,
-      dashArray: '5, 5'
+      fillOpacity: 0.05,
+      dashArray: '5, 5',
+      interactive: false
+    }).addTo(map);
+
+    // Petit cercle bleu de précision GPS (type Google Maps, ex: 15 m)
+    cerclePrecisionGps = L.circle([etat.lat, etat.lon], {
+      radius: etat.gpsPrecisionM,
+      color: '#0B5FFF',
+      weight: 2,
+      opacity: 0.8,
+      fillColor: '#0B5FFF',
+      fillOpacity: 0.2,
+      interactive: false
     }).addTo(map);
 
     // Ligne verte de visée (#00C853)
     ligneVerte = L.polyline([], {
       color: '#00C853',
       weight: 4.5,
-      opacity: 0.95
+      opacity: 0.95,
+      interactive: false
     }).addTo(map);
 
-    // Marqueur rouge (#FF3B30) déplaçable
+    // Marqueur rouge (#FF3B30) — draggable: false par défaut (verrouillé)
     const iconeMarqueur = L.divIcon({
       className: 'pro-marker-pin',
       iconSize: [34, 42],
@@ -414,8 +432,8 @@
 
     marqueurRouge = L.marker([etat.lat, etat.lon], {
       icon: iconeMarqueur,
-      draggable: true,
-      title: 'Déplacez le marqueur sur votre toit'
+      draggable: false,
+      title: 'Position de la parabole (verrouillée par défaut)'
     }).addTo(map);
 
     flecheLigne = L.marker([etat.lat, etat.lon], {
@@ -435,18 +453,25 @@
 
     groupeObstaclesCarte = L.layerGroup().addTo(map);
 
-    // Événements de déplacement du marqueur et clic carte
+    // Déplacement du marqueur uniquement si le mode Déverrouillé est actif
     marqueurRouge.on('drag', function (e) {
+      if (etat.positionVerrouillee) return;
       const p = e.target.getLatLng();
       definirPosition(p.lat, p.lng, false);
     });
 
     marqueurRouge.on('dragend', function (e) {
+      if (etat.positionVerrouillee) {
+        marqueurRouge.setLatLng([etat.lat, etat.lon]);
+        return;
+      }
       const p = e.target.getLatLng();
       definirPosition(p.lat, p.lng, false);
     });
 
+    // Clic sur la carte : déplace le marqueur UNIQUEMENT si mode Déverrouillé
     map.on('click', function (e) {
+      if (etat.positionVerrouillee) return;
       definirPosition(e.latlng.lat, e.latlng.lng, false);
     });
 
@@ -526,6 +551,7 @@
 
     if (marqueurRouge) marqueurRouge.setLatLng([lat, lon]);
     if (cerclePortee) cerclePortee.setLatLng([lat, lon]);
+    if (cerclePrecisionGps) cerclePrecisionGps.setLatLng([lat, lon]);
     if (recentrer && map) map.panTo([lat, lon]);
 
     mettreAJourResultats();
@@ -905,6 +931,30 @@
     }
   }
 
+  function mettreAJourEtatVerrou() {
+    const verrouille = etat.positionVerrouillee;
+    if (marqueurRouge && marqueurRouge.dragging) {
+      if (verrouille) {
+        marqueurRouge.dragging.disable();
+      } else {
+        marqueurRouge.dragging.enable();
+      }
+    }
+
+    if (dom.lockPosBtn) {
+      dom.lockPosBtn.classList.toggle('locked', verrouille);
+      dom.lockPosBtn.classList.toggle('unlocked', !verrouille);
+      dom.lockPosBtn.setAttribute('aria-pressed', String(verrouille));
+      dom.lockPosBtn.textContent = verrouille ? '🔒 Verrouillée' : '🔓 Déverrouillée';
+    }
+
+    if (dom.mapTipPill) {
+      dom.mapTipPill.innerHTML = verrouille
+        ? '🔒 Position verrouillée • Touchez « Verrouillée » pour déplacer'
+        : '🔓 Déverrouillée • Glissez le <span class="dot-red"></span> <strong>marqueur rouge</strong> ou touchez la carte';
+    }
+  }
+
   function initialiserInterface() {
     // Boutons Carte / Satellite / Hybride
     dom.layerButtons.forEach((btn) => {
@@ -912,6 +962,15 @@
         changerCoucheCarte(this.dataset.layer);
       });
     });
+
+    // Verrouiller / Déverrouiller la position du marqueur
+    if (dom.lockPosBtn) {
+      dom.lockPosBtn.addEventListener('click', function () {
+        etat.positionVerrouillee = !etat.positionVerrouillee;
+        mettreAJourEtatVerrou();
+      });
+    }
+    mettreAJourEtatVerrou();
 
     // Coordonnées manuelles Lat / Lon
     dom.applyCoordsBtn.addEventListener('click', appliquerCoordonneesManuelles);
@@ -1169,7 +1228,12 @@
       function (pos) {
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
-        const precision = Math.round(pos.coords.accuracy || 0);
+        const precision = Math.max(5, Math.round(pos.coords.accuracy || 15));
+
+        etat.gpsPrecisionM = precision;
+        if (cerclePrecisionGps) {
+          cerclePrecisionGps.setRadius(precision);
+        }
 
         definirPosition(lat, lon, false);
         if (map) {
@@ -1177,7 +1241,7 @@
         }
 
         ajouterHistorique(`GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`, lat, lon);
-        afficherStatutAdresse(`Position GPS trouvée (±${precision} m).`, false);
+        afficherStatutAdresse(`Position GPS trouvée (précision ±${precision} m).`, false);
 
         dom.gpsBtn.disabled = false;
         dom.gpsBtn.textContent = '📍 Ma position';
@@ -1602,6 +1666,7 @@
     initialiserAdresseEtGPS();
     initialiserOutilsPro();
     initialiserCarte();
+    mettreAJourEtatVerrou();
 
     const params = new URLSearchParams(window.location.search);
     if (params.has('lat') && params.has('lon') && map) {

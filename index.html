@@ -51,6 +51,9 @@
 
       <!-- Boutons rapides flottants sur la carte -->
       <div class="map-floating-controls">
+        <button type="button" id="lock-pos-btn" class="map-pill-btn locked" title="Verrouiller ou déverrouiller le déplacement du marqueur" aria-pressed="true">
+          🔒 Verrouillée
+        </button>
         <button type="button" id="center-marker-btn" class="map-pill-btn" title="Recentrer sur le marqueur rouge">
           🎯 Recentrer
         </button>
@@ -60,8 +63,8 @@
       </div>
 
       <!-- Info-bulle d'aide rapide en bas de la carte -->
-      <div class="map-tip-pill">
-        Glissez le <span class="dot-red"></span> <strong>marqueur rouge</strong> ou touchez la carte
+      <div class="map-tip-pill" id="map-tip-pill">
+        🔒 Position verrouillée • Touchez « Verrouillée » pour déplacer
       </div>
     </section>
 
