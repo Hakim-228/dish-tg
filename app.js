@@ -1,15 +1,14 @@
 /**
- * Dish! TG — Application de pointage satellite en temps réel pour le Togo
- * Étape 1 : Carte Leaflet (Carte / Satellite / Hybride), marqueur rouge,
- *           ligne verte de visée avec flèche, choix des satellites du Togo,
- *           et calculs exacts Azimut / Élévation / Skew LNB / Distance.
+ * Dishpointer Togo PRO (V2) — Étape 1
+ * Structure moderne 2025, Carte Leaflet + Cercle de portée + Ligne verte + Street View,
+ * Champs Lat/Lon manuels, Bottom Sheet mobile et Calculs exacts Dishpointer (WGS84).
  */
 
 (function () {
   'use strict';
 
   // --------------------------------------------------------------------------
-  // 1. Constantes géographiques et physiques (WGS84 & Orbite géostationnaire)
+  // 1. Constantes géographiques et catalogue initial des satellites (Togo)
   // --------------------------------------------------------------------------
   const LOME_DEFAUT = {
     lat: 6.1375,
@@ -17,154 +16,164 @@
     zoom: 12
   };
 
-  // Paramètres de l'ellipsoïde WGS84 (en kilomètres)
-  const WGS84_A = 6378.137; // Rayon équatorial terrestre
-  const WGS84_E2 = 0.00669437999014; // Première excentricité au carré
-  const RAYON_GEOSTATIONNAIRE = 42164.17; // Rayon de l'orbite géostationnaire depuis le centre de la Terre
+  // Paramètres WGS84 et orbite géostationnaire (km)
+  const WGS84_A = 6378.137;
+  const WGS84_E2 = 0.00669437999014;
+  const RAYON_GEO = 42164.17;
 
-  // Liste officielle des satellites principaux reçus au Togo
+  // Satellites principaux reçus au Togo (recherche complète ajoutée en Étape 2)
   const SATELLITES_TOGO = [
     {
       id: 'eutelsat-36',
       nom: 'Eutelsat 36B / 36C (36.0°E) — CANAL+ AFRIQUE',
-      lon: 36.0
+      lon: 36.0,
+      usage: 'CANAL+ AFRIQUE (Bande Ku) — Diamètre conseillé : 60 à 80 cm'
     },
     {
       id: 'ses-5',
-      nom: 'SES 5 (5.0°E)',
-      lon: 5.0
+      nom: 'SES 5 (5.0°E) — Afrique de l’Ouest',
+      lon: 5.0,
+      usage: 'Chaînes africaines / TNT (Bande Ku) — Diamètre conseillé : 80 à 90 cm'
     },
     {
       id: 'eutelsat-7c',
       nom: 'Eutelsat 7C (7.0°E)',
-      lon: 7.0
+      lon: 7.0,
+      usage: 'Bouquets Afrique / Europe (Bande Ku) — Diamètre conseillé : 80 à 90 cm'
     },
     {
       id: 'astra-2f',
-      nom: 'Astra 2F (28.2°E)',
-      lon: 28.2
+      nom: 'Astra 2F (28.2°E) — MultiChoice / FTA',
+      lon: 28.2,
+      usage: 'Bouquets anglophones (Bande Ku) — Diamètre conseillé : 80 à 100 cm'
     },
     {
       id: 'nilesat-7w',
       nom: 'Nilesat 201 / Eutelsat 7 West A (7.0°W)',
-      lon: -7.0
+      lon: -7.0,
+      usage: 'Chaînes arabes & internationales — Diamètre conseillé : 90 à 120 cm'
     },
     {
       id: 'eutelsat-16a',
       nom: 'Eutelsat 16A (16.0°E)',
-      lon: 16.0
-    },
-    {
-      id: 'intelsat-35e',
-      nom: 'Intelsat 35e (34.5°W)',
-      lon: -34.5
+      lon: 16.0,
+      usage: 'Chaînes Afrique francophone — Diamètre conseillé : 80 à 100 cm'
     },
     {
       id: 'amos-17',
       nom: 'Amos 17 (17.0°E)',
-      lon: 17.0
+      lon: 17.0,
+      usage: 'Afrique subsaharienne (Ku / C) — Diamètre conseillé : 90 à 120 cm'
     },
     {
       id: 'eutelsat-9b',
       nom: 'Eutelsat 9B (9.0°E)',
-      lon: 9.0
+      lon: 9.0,
+      usage: 'Chaînes internationales (Bande Ku) — Diamètre conseillé : 90 cm'
     },
     {
       id: 'arabsat-5a',
       nom: 'Arabsat 5A (30.5°E)',
-      lon: 30.5
+      lon: 30.5,
+      usage: 'Afrique & Moyen-Orient (C / Ku) — Diamètre conseillé : 100 à 120 cm'
+    },
+    {
+      id: 'intelsat-35e',
+      nom: 'Intelsat 35e (34.5°W)',
+      lon: -34.5,
+      usage: 'Liaisons transatlantiques (C / Ku) — Diamètre conseillé : 120 cm+'
     }
   ];
 
-  // État courant de l'application
   const etat = {
     lat: LOME_DEFAUT.lat,
     lon: LOME_DEFAUT.lon,
-    satLon: 36.0, // Eutelsat 36B/36C par défaut (Canal+ Afrique)
+    satLon: 36.0,
     coucheActive: 'hybride',
+    derniereMajPulse: 0,
     capTelephone: null,
-    capteurBoussoleActif: false,
+    capteurActif: false,
     obstaclesActifs: false,
     hauteurAntenneM: 3,
     distanceObstacleM: 50
   };
 
-  // Références vers les objets Leaflet
+  // Objets Leaflet
   let map = null;
   let marqueurRouge = null;
-  let ligneVertePrincipale = null;
-  let ligneVerteProlongement = null;
-  let flecheVisee = null;
+  let cerclePortee = null;
+  let ligneVerte = null;
+  let flecheLigne = null;
+  let etiquetteDistance = null;
   let groupeObstaclesCarte = null;
   let couchesCarte = {};
 
-  // Paramètres de stockage local pour l'historique des positions
-  const HISTORIQUE_CLE = 'dish_tg_historique_v1';
-  const HISTORIQUE_MAX = 5;
-
-  // Références vers les éléments du DOM
+  // Références DOM
   const dom = {
-    coordLat: document.getElementById('coord-lat'),
-    coordLon: document.getElementById('coord-lon'),
-    searchForm: document.getElementById('search-form'),
-    searchInput: document.getElementById('search-input'),
-    searchResults: document.getElementById('search-results'),
-    searchStatus: document.getElementById('search-status'),
+    layerButtons: document.querySelectorAll('.seg-btn'),
+    helpBtn: document.getElementById('help-btn'),
+    helpModal: document.getElementById('help-modal'),
+    closeHelpBtn: document.getElementById('close-help-btn'),
+    centerMarkerBtn: document.getElementById('center-marker-btn'),
+    streetviewBtn: document.getElementById('streetview-btn'),
+    resultsSheet: document.getElementById('results-sheet'),
+    sheetToggleBtn: document.getElementById('sheet-toggle-btn'),
+    inputLat: document.getElementById('input-lat'),
+    inputLon: document.getElementById('input-lon'),
+    applyCoordsBtn: document.getElementById('apply-coords-btn'),
+    coordsReadable: document.getElementById('coords-readable'),
     gpsBtn: document.getElementById('gps-btn'),
-    historyContainer: document.getElementById('history-container'),
+    addressForm: document.getElementById('address-form'),
+    addressInput: document.getElementById('address-input'),
+    addressSuggestions: document.getElementById('address-suggestions'),
+    addressStatus: document.getElementById('address-status'),
+    historyBox: document.getElementById('history-box'),
     historyList: document.getElementById('history-list'),
     clearHistoryBtn: document.getElementById('clear-history-btn'),
+    satSearchInput: document.getElementById('sat-search-input'),
     satSelect: document.getElementById('satellite-select'),
-    satManual: document.getElementById('satellite-manual'),
-    applyManualSat: document.getElementById('apply-manual-sat'),
-    activeSatLabel: document.getElementById('active-sat-label'),
-    horizonWarning: document.getElementById('horizon-warning'),
+    manualSatBox: document.getElementById('manual-sat-box'),
+    manualSatInput: document.getElementById('manual-sat-input'),
+    applyManualSatBtn: document.getElementById('apply-manual-sat-btn'),
+    activeSatBadge: document.getElementById('active-sat-badge'),
+    satUsageNote: document.getElementById('sat-usage-note'),
+    horizonAlert: document.getElementById('horizon-alert'),
+    resPhrase: document.getElementById('res-phrase'),
     resAzimutVrai: document.getElementById('res-azimut-vrai'),
     resAzimutMag: document.getElementById('res-azimut-mag'),
     resDirection: document.getElementById('res-direction'),
     resElevation: document.getElementById('res-elevation'),
     resSkew: document.getElementById('res-skew'),
     resSkewSens: document.getElementById('res-skew-sens'),
+    lnbDesc: document.getElementById('lnb-desc'),
+    lnbRotor: document.getElementById('lnb-rotor'),
     resDistance: document.getElementById('res-distance'),
     resDeclinaison: document.getElementById('res-declinaison'),
-    resDeclinaisonLome: document.getElementById('res-declinaison-lome'),
-    resCoordsDetail: document.getElementById('res-coords-detail'),
-    layerButtons: document.querySelectorAll('.layer-btn'),
-    hudAzimut: document.getElementById('hud-azimut'),
-    hudElevation: document.getElementById('hud-elevation'),
-    hudSkew: document.getElementById('hud-skew'),
+    compassSensorBtn: document.getElementById('compass-sensor-btn'),
     compassRose: document.getElementById('compass-rose'),
     compassNeedle: document.getElementById('compass-needle'),
-    compassAzimutLabel: document.getElementById('compass-azimut-label'),
-    compassSensorBtn: document.getElementById('compass-sensor-btn'),
+    compassCapValue: document.getElementById('compass-cap-value'),
     obstaclesBtn: document.getElementById('obstacles-btn'),
-    obstaclesPanel: document.getElementById('obstacles-panel'),
-    refreshOsmBtn: document.getElementById('refresh-osm-btn'),
-    antennaHeightRange: document.getElementById('antenna-height-range'),
-    antennaHeightVal: document.getElementById('antenna-height-val'),
-    obstacleDistRange: document.getElementById('obstacle-dist-range'),
-    obstacleDistVal: document.getElementById('obstacle-dist-val'),
-    obstacleRuleResult: document.getElementById('obstacle-rule-result'),
-    osmObstaclesStatus: document.getElementById('osm-obstacles-status'),
-    osmObstaclesList: document.getElementById('osm-obstacles-list'),
-    shareBtn: document.getElementById('share-btn'),
-    proFeedback: document.getElementById('pro-feedback'),
-    installerModeBtn: document.getElementById('installer-mode-btn'),
-    installerOverlay: document.getElementById('installer-overlay'),
-    closeInstallerBtn: document.getElementById('close-installer-btn'),
-    instSatName: document.getElementById('inst-sat-name'),
-    instAzimutVrai: document.getElementById('inst-azimut-vrai'),
-    instDirection: document.getElementById('inst-direction'),
-    instAzimutMag: document.getElementById('inst-azimut-mag'),
-    instElevation: document.getElementById('inst-elevation'),
-    instSkew: document.getElementById('inst-skew'),
-    instSkewSens: document.getElementById('inst-skew-sens'),
-    instCoords: document.getElementById('inst-coords'),
-    instDistance: document.getElementById('inst-distance')
+    copySettingsBtn: document.getElementById('copy-settings-btn'),
+    whatsappShareBtn: document.getElementById('whatsapp-share-btn'),
+    proToast: document.getElementById('pro-toast'),
+    obstaclesDrawer: document.getElementById('obstacles-drawer'),
+    scanOsmBtn: document.getElementById('scan-osm-btn'),
+    elevRayLine: document.getElementById('elev-ray-line'),
+    elevObstLine: document.getElementById('elev-obst-line'),
+    elevObstLabel: document.getElementById('elev-obst-label'),
+    elevMaxLabel: document.getElementById('elev-max-label'),
+    antennaHVal: document.getElementById('antenna-h-val'),
+    antennaHRange: document.getElementById('antenna-h-range'),
+    obstacleDVal: document.getElementById('obstacle-d-val'),
+    obstacleDRange: document.getElementById('obstacle-d-range'),
+    obstacleSummary: document.getElementById('obstacle-summary'),
+    osmStatusText: document.getElementById('osm-status-text'),
+    osmList: document.getElementById('osm-list')
   };
 
   // --------------------------------------------------------------------------
-  // 2. Fonctions utilitaires mathématiques et de formatage
+  // 2. Utilitaires mathématiques et formatage
   // --------------------------------------------------------------------------
   function degVersRad(deg) {
     return (deg * Math.PI) / 180;
@@ -174,67 +183,10 @@
     return (rad * 180) / Math.PI;
   }
 
-  function formaterLongitudeSat(satLon) {
-    const absVal = Math.abs(satLon).toFixed(1);
-    if (satLon >= 0) {
-      return `${absVal}° E`;
-    }
-    return `${absVal}° W`;
+  function formaterSatLon(lon) {
+    return `${Math.abs(lon).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}`;
   }
 
-  function formaterLatitude(lat) {
-    const dir = lat >= 0 ? 'N' : 'S';
-    return `${Math.abs(lat).toFixed(4)}° ${dir}`;
-  }
-
-  function formaterLongitude(lon) {
-    const dir = lon >= 0 ? 'E' : 'W';
-    return `${Math.abs(lon).toFixed(4)}° ${dir}`;
-  }
-
-  /**
-   * Analyse une saisie manuelle de longitude satellite (ex: "36E", "7.0W", "-7", "28.2")
-   * Retourne un nombre entre -180 et 180, ou null si invalide.
-   */
-  function analyserLongitudeManuelle(texte) {
-    if (!texte) return null;
-    const nettoye = texte.trim().toUpperCase().replace(',', '.');
-    const match = nettoye.match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/);
-    if (!match) return null;
-
-    let valeur = parseFloat(match[1]);
-    const hemisphere = match[2];
-
-    if (Number.isNaN(valeur)) return null;
-    if (hemisphere === 'W') {
-      valeur = -Math.abs(valeur);
-    } else if (hemisphere === 'E') {
-      valeur = Math.abs(valeur);
-    }
-
-    if (valeur < -180 || valeur > 180) return null;
-    return valeur;
-  }
-
-  /**
-   * Calcule la déclinaison magnétique pour le Togo (modèle WMM2025 calibré).
-   * Valeur négative = Ouest (ex: -1.81° à Lomé en 2026, -1.10° à Dapaong).
-   * Inclut la variation séculaire (~ +0.10°/an vers l'Est).
-   */
-  function calculerDeclinaisonMagnetique(lat, lon, dateRef) {
-    const date = dateRef || new Date();
-    const annee = date.getFullYear() + date.getMonth() / 12;
-    const declinaisonBase =
-      -1.81 +
-      0.16 * (lat - LOME_DEFAUT.lat) +
-      0.05 * (lon - LOME_DEFAUT.lon) +
-      0.1017 * (annee - 2026.0);
-    return declinaisonBase;
-  }
-
-  /**
-   * Retourne la direction cardinale en français à partir de l'azimut vrai (0° - 360°).
-   */
   function obtenirDirectionTexte(azimut) {
     const directions = [
       'Nord',
@@ -258,37 +210,50 @@
     return directions[index];
   }
 
+  /**
+   * Déclinaison magnétique calibrée WMM2025 pour le Togo
+   * (environ -1.8° Ouest à Lomé, -1.1° Ouest à Dapaong en 2026).
+   */
+  function calculerDeclinaisonMagnetique(lat, lon) {
+    const maintenant = new Date();
+    const annee = maintenant.getFullYear() + maintenant.getMonth() / 12;
+    return (
+      -1.81 +
+      0.16 * (lat - LOME_DEFAUT.lat) +
+      0.05 * (lon - LOME_DEFAUT.lon) +
+      0.1017 * (annee - 2026.0)
+    );
+  }
+
   // --------------------------------------------------------------------------
-  // 3. Calcul exact de pointage satellite (WGS84 ECEF -> repère local ENU)
+  // 3. Calculs exacts Dishpointer (WGS84 ECEF -> repère local ENU)
   // --------------------------------------------------------------------------
   function calculerPointageSatellite(latDeg, lonDeg, satLonDeg) {
     const phi = degVersRad(latDeg);
     const lambda = degVersRad(lonDeg);
     const lambdaSat = degVersRad(satLonDeg);
 
-    // Coordonnées ECEF de l'observateur sur l'ellipsoïde WGS84
     const sinPhi = Math.sin(phi);
     const cosPhi = Math.cos(phi);
     const N = WGS84_A / Math.sqrt(1 - WGS84_E2 * sinPhi * sinPhi);
 
+    // Position observateur en ECEF
     const obsX = N * cosPhi * Math.cos(lambda);
     const obsY = N * cosPhi * Math.sin(lambda);
     const obsZ = N * (1 - WGS84_E2) * sinPhi;
 
-    // Coordonnées ECEF du satellite géostationnaire (latitude 0°, rayon 42 164.17 km)
-    const satX = RAYON_GEOSTATIONNAIRE * Math.cos(lambdaSat);
-    const satY = RAYON_GEOSTATIONNAIRE * Math.sin(lambdaSat);
+    // Position satellite géostationnaire en ECEF
+    const satX = RAYON_GEO * Math.cos(lambdaSat);
+    const satY = RAYON_GEO * Math.sin(lambdaSat);
     const satZ = 0;
 
-    // Vecteur observateur -> satellite
     const dx = satX - obsX;
     const dy = satY - obsY;
     const dz = satZ - obsZ;
 
-    // Distance réelle en km
     const distanceKm = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-    // Projection dans le repère local Est-Nord-Haut (ENU)
+    // Projection Est-Nord-Haut (ENU)
     const sinLam = Math.sin(lambda);
     const cosLam = Math.cos(lambda);
 
@@ -296,14 +261,11 @@
     const nord = -sinPhi * cosLam * dx - sinPhi * sinLam * dy + cosPhi * dz;
     const haut = cosPhi * cosLam * dx + cosPhi * sinLam * dy + sinPhi * dz;
 
-    // Azimut vrai (degrés dans le sens horaire depuis le Nord géographique)
     const azimutVrai = (radVersDeg(Math.atan2(est, nord)) + 360) % 360;
+    const projHoriz = Math.sqrt(est * est + nord * nord);
+    const elevation = radVersDeg(Math.atan2(haut, projHoriz));
 
-    // Élévation au-dessus de l'horizon
-    const projHorizontale = Math.sqrt(est * est + nord * nord);
-    const elevation = radVersDeg(Math.atan2(haut, projHorizontale));
-
-    // Polarisation / Skew LNB (convention Dishpointer, entre -90° et +90°)
+    // Skew LNB (convention Dishpointer : négatif = rotation anti-horaire vue de derrière)
     const deltaLon = lambdaSat - lambda;
     let skewLnb;
     if (Math.abs(phi) < 1e-7) {
@@ -312,7 +274,6 @@
       skewLnb = -radVersDeg(Math.atan(Math.sin(deltaLon) / Math.tan(phi)));
     }
 
-    // Déclinaison magnétique et azimut magnétique
     const declinaison = calculerDeclinaisonMagnetique(latDeg, lonDeg);
     const azimutMagnetique = (azimutVrai - declinaison + 360) % 360;
 
@@ -327,12 +288,8 @@
     };
   }
 
-  /**
-   * Calcule un point géographique de destination à une distance (en mètres)
-   * et un cap donné (azimut vrai en degrés) sur la sphère terrestre.
-   */
   function calculerPointDestination(latDeg, lonDeg, azimutDeg, distanceMetres) {
-    const R = 6371000; // Rayon terrestre moyen en mètres
+    const R = 6371000;
     const angDist = distanceMetres / R;
     const brng = degVersRad(azimutDeg);
     const lat1 = degVersRad(latDeg);
@@ -353,8 +310,24 @@
   }
 
   // --------------------------------------------------------------------------
-  // 4. Initialisation de la carte Leaflet et des couches gratuites
+  // 4. Carte Leaflet + Cercle de portée + Ligne verte avec distance & flèche
   // --------------------------------------------------------------------------
+  function creerIconeFleche(azimutDeg) {
+    return L.divIcon({
+      className: 'pro-arrow-icon',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+      html: `
+        <svg width="26" height="26" viewBox="0 0 26 26"
+             style="transform: rotate(${azimutDeg}deg);"
+             xmlns="http://www.w3.org/2000/svg">
+          <polygon points="13,2 22,22 13,17 4,22"
+                   fill="#00C853" stroke="#064E3B" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      `
+    });
+  }
+
   function initialiserCarte() {
     map = L.map('map', {
       center: [etat.lat, etat.lon],
@@ -362,8 +335,7 @@
       zoomControl: true
     });
 
-    // Vue Carte : OpenStreetMap standard
-    const osmStandard = L.tileLayer(
+    const osmCarte = L.tileLayer(
       'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
         maxZoom: 19,
@@ -371,138 +343,113 @@
       }
     );
 
-    // Vue Satellite : Esri World Imagery (gratuit, sans clé API)
-    const esriSatellite = L.tileLayer(
+    const esriSat = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       {
         maxZoom: 19,
-        attribution: '&copy; Esri Satellite'
+        attribution: '&copy; Esri'
       }
     );
 
-    // Vue Hybride : Satellite Esri + routes et noms de lieux Esri Reference
-    const esriSatelliteBase = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      {
-        maxZoom: 19,
-        attribution: '&copy; Esri Satellite'
-      }
-    );
-    const esriLabels = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-      {
-        maxZoom: 19
-      }
-    );
-    const esriRoutes = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
-      {
-        maxZoom: 19
-      }
-    );
+    const esriHybride = L.layerGroup([
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, attribution: '&copy; Esri' }
+      ),
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19 }
+      ),
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19 }
+      )
+    ]);
 
     couchesCarte = {
-      carte: osmStandard,
-      satellite: esriSatellite,
-      hybride: L.layerGroup([esriSatelliteBase, esriRoutes, esriLabels])
+      carte: osmCarte,
+      satellite: esriSat,
+      hybride: esriHybride
     };
-
-    // Activer la vue Hybride par défaut (idéale pour repérer les toits et rues)
     couchesCarte[etat.coucheActive].addTo(map);
 
-    // Icône personnalisée du marqueur rouge (type Dishpointer)
-    const iconeRouge = L.divIcon({
-      className: 'dish-marker-icon',
+    // Cercle de portée autour de la parabole (rayon 100 m)
+    cerclePortee = L.circle([etat.lat, etat.lon], {
+      radius: 100,
+      color: '#0B5FFF',
+      weight: 1.8,
+      opacity: 0.75,
+      fillColor: '#0B5FFF',
+      fillOpacity: 0.08,
+      dashArray: '5, 5'
+    }).addTo(map);
+
+    // Ligne verte de visée (#00C853)
+    ligneVerte = L.polyline([], {
+      color: '#00C853',
+      weight: 4.5,
+      opacity: 0.95
+    }).addTo(map);
+
+    // Marqueur rouge (#FF3B30) déplaçable
+    const iconeMarqueur = L.divIcon({
+      className: 'pro-marker-pin',
       iconSize: [34, 42],
       iconAnchor: [17, 40],
       html: `
         <svg width="34" height="42" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg">
           <path d="M17 1C8.7 1 2 7.7 2 16c0 10.5 15 24 15 24s15-13.5 15-24C32 7.7 25.3 1 17 1z"
-                fill="#dc2626" stroke="#ffffff" stroke-width="2.5"/>
-          <circle cx="17" cy="16" r="5.5" fill="#ffffff"/>
-          <circle cx="17" cy="16" r="2.5" fill="#dc2626"/>
+                fill="#FF3B30" stroke="#FFFFFF" stroke-width="2.5"/>
+          <circle cx="17" cy="16" r="5" fill="#FFFFFF"/>
         </svg>
       `
     });
 
-    // Marqueur rouge déplaçable au doigt ou à la souris
     marqueurRouge = L.marker([etat.lat, etat.lon], {
-      icon: iconeRouge,
+      icon: iconeMarqueur,
       draggable: true,
-      title: 'Déplacez-moi sur votre position'
+      title: 'Déplacez le marqueur sur votre toit'
     }).addTo(map);
 
-    // Ligne verte principale de visée (du marqueur jusqu'à la flèche)
-    ligneVertePrincipale = L.polyline([], {
-      color: '#22c55e',
-      weight: 5,
-      opacity: 0.95
-    }).addTo(map);
-
-    // Prolongement vert plus fin vers l'horizon du satellite
-    ligneVerteProlongement = L.polyline([], {
-      color: '#16a34a',
-      weight: 3,
-      opacity: 0.65,
-      dashArray: '8, 6'
-    }).addTo(map);
-
-    // Marqueur flèche verte au bout de la ligne principale
-    flecheVisee = L.marker([etat.lat, etat.lon], {
+    flecheLigne = L.marker([etat.lat, etat.lon], {
       interactive: false,
       icon: creerIconeFleche(0)
     }).addTo(map);
 
-    // Groupe de calques pour les repères d'obstacles et bâtiments OSM
+    etiquetteDistance = L.marker([etat.lat, etat.lon], {
+      interactive: false,
+      icon: L.divIcon({
+        className: 'sightline-dist-badge',
+        iconSize: [80, 22],
+        iconAnchor: [40, 11],
+        html: '<div class="dist-pill-map">100 m</div>'
+      })
+    }).addTo(map);
+
     groupeObstaclesCarte = L.layerGroup().addTo(map);
 
-    // Mise à jour en temps réel pendant et après le glissement du marqueur
+    // Événements de déplacement du marqueur et clic carte
     marqueurRouge.on('drag', function (e) {
-      const pos = e.target.getLatLng();
-      definirPosition(pos.lat, pos.lng, false);
+      const p = e.target.getLatLng();
+      definirPosition(p.lat, p.lng, false);
     });
 
     marqueurRouge.on('dragend', function (e) {
-      const pos = e.target.getLatLng();
-      definirPosition(pos.lat, pos.lng, false);
+      const p = e.target.getLatLng();
+      definirPosition(p.lat, p.lng, false);
     });
 
-    // Clic ou appui n'importe où sur la carte pour placer le marqueur
     map.on('click', function (e) {
       definirPosition(e.latlng.lat, e.latlng.lng, false);
     });
 
-    // Adapter la taille de la ligne verte selon le niveau de zoom
     map.on('zoomend', function () {
       mettreAJourLigneVisee();
     });
   }
 
-  /**
-   * Crée une icône SVG de flèche verte orientée selon l'azimut vrai.
-   */
-  function creerIconeFleche(azimutDeg) {
-    return L.divIcon({
-      className: 'sightline-arrow-icon',
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      html: `
-        <svg width="28" height="28" viewBox="0 0 28 28"
-             style="transform: rotate(${azimutDeg}deg);"
-             xmlns="http://www.w3.org/2000/svg">
-          <polygon points="14,2 24,23 14,18 4,23"
-                   fill="#22c55e" stroke="#052e16" stroke-width="1.8" stroke-linejoin="round"/>
-        </svg>
-      `
-    });
-  }
-
-  /**
-   * Change la couche affichée (Carte / Hybride / Satellite).
-   */
   function changerCoucheCarte(nomCouche) {
     if (!couchesCarte[nomCouche] || etat.coucheActive === nomCouche) return;
-
     map.removeLayer(couchesCarte[etat.coucheActive]);
     couchesCarte[nomCouche].addTo(map);
     etat.coucheActive = nomCouche;
@@ -512,74 +459,90 @@
     });
   }
 
-  // --------------------------------------------------------------------------
-  // 5. Mise à jour de la position, de la ligne de visée et de l'interface
-  // --------------------------------------------------------------------------
-  function definirPosition(lat, lon, recentrerCarte) {
-    etat.lat = lat;
-    etat.lon = lon;
-
-    if (marqueurRouge) {
-      marqueurRouge.setLatLng([lat, lon]);
-    }
-    if (recentrerCarte && map) {
-      map.panTo([lat, lon]);
-    }
-
-    mettreAJourTout();
-  }
-
   function mettreAJourLigneVisee(azimutVrai) {
-    if (!map || !ligneVertePrincipale || !flecheVisee) return;
+    if (!map || !ligneVerte || !flecheLigne) return;
 
     const az =
       typeof azimutVrai === 'number'
         ? azimutVrai
         : calculerPointageSatellite(etat.lat, etat.lon, etat.satLon).azimutVrai;
 
-    // Distance proportionnelle au zoom pour que la flèche reste toujours visible à l'écran
+    // Adapter la longueur de la ligne au zoom pour garder la flèche et la distance visibles
     const zoom = map.getZoom();
     const metresParPixel =
       (40075016.686 * Math.cos(degVersRad(etat.lat))) / Math.pow(2, zoom + 8);
-    const distanceFleche = Math.max(40, metresParPixel * 135);
-    const distanceProlongement = Math.max(500, distanceFleche * 4);
+    const distanceMetres = Math.round(Math.max(50, metresParPixel * 145));
 
-    const pointDepart = [etat.lat, etat.lon];
-    const pointFleche = calculerPointDestination(
-      etat.lat,
-      etat.lon,
-      az,
-      distanceFleche
-    );
-    const pointLointain = calculerPointDestination(
-      etat.lat,
-      etat.lon,
-      az,
-      distanceProlongement
-    );
+    const depart = [etat.lat, etat.lon];
+    const arrivee = calculerPointDestination(etat.lat, etat.lon, az, distanceMetres);
+    const milieu = calculerPointDestination(etat.lat, etat.lon, az, distanceMetres * 0.55);
 
-    ligneVertePrincipale.setLatLngs([pointDepart, pointFleche]);
-    ligneVerteProlongement.setLatLngs([pointFleche, pointLointain]);
-    flecheVisee.setLatLng(pointFleche);
-    flecheVisee.setIcon(creerIconeFleche(az));
+    ligneVerte.setLatLngs([depart, arrivee]);
+    flecheLigne.setLatLng(arrivee);
+    flecheLigne.setIcon(creerIconeFleche(az));
+
+    const texteDistance =
+      distanceMetres >= 1000
+        ? `${(distanceMetres / 1000).toFixed(1)} km`
+        : `${distanceMetres} m`;
+
+    etiquetteDistance.setLatLng(milieu);
+    etiquetteDistance.setIcon(
+      L.divIcon({
+        className: 'sightline-dist-badge',
+        iconSize: [74, 22],
+        iconAnchor: [37, 11],
+        html: `<div class="dist-pill-map">${texteDistance}</div>`
+      })
+    );
   }
 
-  function mettreAJourTout() {
-    const res = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-    const declinaisonLome = calculerDeclinaisonMagnetique(
-      LOME_DEFAUT.lat,
-      LOME_DEFAUT.lon
+  // --------------------------------------------------------------------------
+  // 5. Mise à jour des résultats et micro-animations
+  // --------------------------------------------------------------------------
+  function animerChiffres() {
+    const maintenant = Date.now();
+    if (maintenant - etat.derniereMajPulse < 220) return;
+    etat.derniereMajPulse = maintenant;
+
+    [dom.resAzimutVrai, dom.resAzimutMag, dom.resElevation, dom.resSkew].forEach(
+      (el) => {
+        el.classList.add('pulse');
+        setTimeout(() => el.classList.remove('pulse'), 180);
+      }
     );
+  }
 
-    // Coordonnées en haut et dans le panneau
-    dom.coordLat.textContent = formaterLatitude(etat.lat);
-    dom.coordLon.textContent = formaterLongitude(etat.lon);
-    dom.resCoordsDetail.textContent = `${etat.lat.toFixed(5)}, ${etat.lon.toFixed(5)}`;
+  function definirPosition(lat, lon, recentrer) {
+    etat.lat = lat;
+    etat.lon = lon;
 
-    // Badge du satellite actif
-    dom.activeSatLabel.textContent = formaterLongitudeSat(etat.satLon);
+    if (marqueurRouge) marqueurRouge.setLatLng([lat, lon]);
+    if (cerclePortee) cerclePortee.setLatLng([lat, lon]);
+    if (recentrer && map) map.panTo([lat, lon]);
 
-    // Gros chiffres temps réel (panneau + HUD sur la carte)
+    mettreAJourResultats();
+  }
+
+  function mettreAJourResultats() {
+    const res = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+
+    // Champs Lat / Lon synchronisés (sauf si l'utilisateur est en train d'écrire dedans)
+    if (document.activeElement !== dom.inputLat) {
+      dom.inputLat.value = etat.lat.toFixed(4);
+    }
+    if (document.activeElement !== dom.inputLon) {
+      dom.inputLon.value = etat.lon.toFixed(4);
+    }
+    dom.coordsReadable.textContent = `${Math.abs(etat.lat).toFixed(4)}° ${etat.lat >= 0 ? 'N' : 'S'}, ${Math.abs(etat.lon).toFixed(4)}° ${etat.lon >= 0 ? 'E' : 'W'}`;
+
+    // Badge satellite actif
+    dom.activeSatBadge.textContent = formaterSatLon(etat.satLon);
+
+    // Phrase claire façon Dishpointer
+    dom.resPhrase.textContent = `${res.direction} à ${res.azimutVrai.toFixed(1)}°`;
+
+    // Valeurs principales
     dom.resAzimutVrai.textContent = `${res.azimutVrai.toFixed(1)}°`;
     dom.resAzimutMag.textContent = `${res.azimutMagnetique.toFixed(1)}°`;
     dom.resDirection.textContent = res.direction;
@@ -588,134 +551,237 @@
     const skewSigne = res.skewLnb > 0 ? `+${res.skewLnb.toFixed(1)}` : res.skewLnb.toFixed(1);
     dom.resSkew.textContent = `${skewSigne}°`;
 
-    if (dom.hudAzimut) dom.hudAzimut.textContent = `${res.azimutVrai.toFixed(1)}°`;
-    if (dom.hudElevation) dom.hudElevation.textContent = `${res.elevation.toFixed(1)}°`;
-    if (dom.hudSkew) dom.hudSkew.textContent = `${skewSigne}°`;
-    let skewTexte;
     if (Math.abs(res.skewLnb) < 0.2) {
-      skewTexte = 'Tête LNB droite (0°)';
+      dom.resSkewSens.textContent = 'Droite (0°)';
+      dom.lnbDesc.textContent = 'Gardez la tête LNB bien verticale (0°).';
     } else if (res.skewLnb < 0) {
-      skewTexte = 'Anti-horaire (vu de derrière)';
+      dom.resSkewSens.textContent = 'Anti-horaire';
+      dom.lnbDesc.textContent = `Tournez la tête de ${Math.abs(res.skewLnb).toFixed(1)}° vers la gauche (sens anti-horaire vue de derrière).`;
     } else {
-      skewTexte = 'Horaire (vu de derrière)';
+      dom.resSkewSens.textContent = 'Horaire';
+      dom.lnbDesc.textContent = `Tournez la tête de ${Math.abs(res.skewLnb).toFixed(1)}° vers la droite (sens horaire vue de derrière).`;
     }
-    dom.resSkewSens.textContent = skewTexte;
 
-    // Distance formatée avec séparateur d'espaces (ex: 37 845 km)
-    const distArrondie = Math.round(res.distanceKm).toLocaleString('fr-FR');
-    dom.resDistance.textContent = `${distArrondie} km`;
+    // Rotation animée du schéma SVG LNB
+    if (dom.lnbRotor) {
+      dom.lnbRotor.setAttribute('transform', `rotate(${res.skewLnb.toFixed(1)} 55 55)`);
+    }
 
-    // Déclinaison magnétique locale et référence Lomé
+    dom.resDistance.textContent = `${Math.round(res.distanceKm).toLocaleString('fr-FR')} km`;
     const sensDecl = res.declinaison < 0 ? 'Ouest' : 'Est';
     dom.resDeclinaison.textContent = `${res.declinaison.toFixed(2)}° (${sensDecl})`;
 
-    const sensLome = declinaisonLome < 0 ? 'Ouest' : 'Est';
-    dom.resDeclinaisonLome.textContent = `${declinaisonLome.toFixed(2)}° (${sensLome})`;
-
     // Alerte si satellite sous l'horizon
-    if (res.elevation <= 0) {
-      dom.horizonWarning.classList.remove('hidden');
-    } else {
-      dom.horizonWarning.classList.add('hidden');
-    }
+    dom.horizonAlert.classList.toggle('hidden', res.elevation > 0);
 
-    // Actualiser la ligne verte sur la carte et les Outils Pro
+    animerChiffres();
     mettreAJourLigneVisee(res.azimutVrai);
     mettreAJourBoussole(res);
-    mettreAJourModeInstallateur(res, skewSigne, skewTexte, distArrondie);
-    mettreAJourRegleObstacles(res);
-    if (etat.obstaclesActifs) {
-      dessinerReperesObstaclesCarte(res);
-    }
+    mettreAJourObstacles(res);
   }
 
   // --------------------------------------------------------------------------
-  // 6. Initialisation du menu des satellites et des événements UI
+  // 6. Satellites (recherche + sélection + longitude manuelle) & UI
   // --------------------------------------------------------------------------
-  function initialiserSatellites() {
-    SATELLITES_TOGO.forEach((sat) => {
-      const option = document.createElement('option');
-      option.value = String(sat.lon);
-      option.textContent = sat.nom;
-      dom.satSelect.appendChild(option);
+  let satelliteSelectionneId = 'eutelsat-36';
+
+  function analyserLongitudeManuelle(texte) {
+    if (!texte) return null;
+    const nettoye = texte.trim().toUpperCase().replace(',', '.');
+    const match = nettoye.match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/);
+    if (!match) return null;
+    let val = parseFloat(match[1]);
+    if (Number.isNaN(val)) return null;
+    if (match[2] === 'W') val = -Math.abs(val);
+    if (match[2] === 'E') val = Math.abs(val);
+    if (val < -180 || val > 180) return null;
+    return val;
+  }
+
+  function remplirListeSatellites(filtre) {
+    const terme = (filtre || '').trim().toLowerCase();
+    dom.satSelect.innerHTML = '';
+
+    const filtres = SATELLITES_TOGO.filter((sat) => {
+      if (!terme) return true;
+      return (
+        sat.nom.toLowerCase().includes(terme) ||
+        sat.usage.toLowerCase().includes(terme) ||
+        formaterSatLon(sat.lon).toLowerCase().includes(terme)
+      );
     });
 
-    const optionManuel = document.createElement('option');
-    optionManuel.value = 'manuel';
-    optionManuel.textContent = '⚙️ Longitude personnalisée (saisie manuelle)';
-    dom.satSelect.appendChild(optionManuel);
+    filtres.forEach((sat) => {
+      const opt = document.createElement('option');
+      opt.value = sat.id;
+      opt.textContent = sat.nom;
+      dom.satSelect.appendChild(opt);
+    });
 
-    // Sélectionner Eutelsat 36B / 36C (Canal+ Afrique) par défaut
-    dom.satSelect.value = '36';
-    dom.satManual.value = '36.0';
+    const optManuel = document.createElement('option');
+    optManuel.value = 'manuel';
+    optManuel.textContent = '⚙️ Longitude manuelle personnalisée...';
+    dom.satSelect.appendChild(optManuel);
+
+    // Conserver ou sélectionner le premier résultat correspondant
+    const existe = filtres.some((s) => s.id === satelliteSelectionneId);
+    if (existe) {
+      dom.satSelect.value = satelliteSelectionneId;
+    } else if (filtres.length > 0) {
+      satelliteSelectionneId = filtres[0].id;
+      dom.satSelect.value = filtres[0].id;
+      etat.satLon = filtres[0].lon;
+      dom.satUsageNote.textContent = filtres[0].usage;
+      mettreAJourResultats();
+    } else if (satelliteSelectionneId === 'manuel') {
+      dom.satSelect.value = 'manuel';
+    }
+  }
+
+  function initialiserSatellites() {
+    remplirListeSatellites('');
+
+    dom.satSearchInput.addEventListener('input', function () {
+      remplirListeSatellites(this.value);
+    });
 
     dom.satSelect.addEventListener('change', function () {
+      satelliteSelectionneId = this.value;
       if (this.value === 'manuel') {
-        dom.satManual.focus();
+        dom.manualSatBox.classList.remove('hidden');
+        dom.satUsageNote.textContent =
+          'Entrez une longitude personnalisée (ex: 36E, 7W ou -7.0).';
+        dom.manualSatInput.focus();
         return;
       }
-      const lonChoisie = parseFloat(this.value);
-      if (!Number.isNaN(lonChoisie)) {
-        etat.satLon = lonChoisie;
-        dom.satManual.value = lonChoisie.toFixed(1);
-        mettreAJourTout();
-      }
+
+      dom.manualSatBox.classList.add('hidden');
+      const sat = SATELLITES_TOGO.find((s) => s.id === this.value);
+      if (!sat) return;
+      etat.satLon = sat.lon;
+      dom.satUsageNote.textContent = sat.usage;
+      mettreAJourResultats();
     });
 
-    function appliquerSatelliteManuel() {
-      const lon = analyserLongitudeManuelle(dom.satManual.value);
-      if (lon === null) {
-        alert(
-          'Longitude invalide. Entrez une valeur entre -180 et 180 (ex: 36.0, 7W, -7.0).'
-        );
+    function appliquerSatManuel() {
+      const val = analyserLongitudeManuelle(dom.manualSatInput.value);
+      if (val === null) {
+        alert('Longitude invalide. Exemple : 36E, 7W ou -7.0.');
         return;
       }
-      etat.satLon = lon;
-
-      // Synchroniser la liste déroulante si la longitude correspond à un satellite connu
-      const matchSat = SATELLITES_TOGO.find((s) => Math.abs(s.lon - lon) < 0.01);
-      dom.satSelect.value = matchSat ? String(matchSat.lon) : 'manuel';
-      mettreAJourTout();
+      etat.satLon = val;
+      dom.satUsageNote.textContent = `Satellite personnalisé à ${formaterSatLon(val)}`;
+      mettreAJourResultats();
     }
 
-    dom.applyManualSat.addEventListener('click', appliquerSatelliteManuel);
-    dom.satManual.addEventListener('keydown', function (e) {
+    dom.applyManualSatBtn.addEventListener('click', appliquerSatManuel);
+    dom.manualSatInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
-        appliquerSatelliteManuel();
+        appliquerSatManuel();
       }
     });
   }
 
-  function initialiserBoutonsCouches() {
+  function appliquerCoordonneesManuelles() {
+    const lat = parseFloat(dom.inputLat.value);
+    const lon = parseFloat(dom.inputLon.value);
+
+    if (
+      Number.isNaN(lat) ||
+      Number.isNaN(lon) ||
+      lat < -85 ||
+      lat > 85 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      alert('Coordonnées invalides. Exemple pour Lomé : Lat 6.1375, Lon 1.2224.');
+      return;
+    }
+
+    definirPosition(lat, lon, true);
+    if (map) {
+      map.setView([lat, lon], Math.max(map.getZoom(), 15));
+    }
+  }
+
+  function initialiserInterface() {
+    // Boutons Carte / Satellite / Hybride
     dom.layerButtons.forEach((btn) => {
       btn.addEventListener('click', function () {
         changerCoucheCarte(this.dataset.layer);
       });
     });
+
+    // Coordonnées manuelles Lat / Lon
+    dom.applyCoordsBtn.addEventListener('click', appliquerCoordonneesManuelles);
+    [dom.inputLat, dom.inputLon].forEach((input) => {
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          appliquerCoordonneesManuelles();
+        }
+      });
+    });
+
+    // Recentrer sur le marqueur
+    dom.centerMarkerBtn.addEventListener('click', function () {
+      if (map) {
+        map.setView([etat.lat, etat.lon], Math.max(map.getZoom(), 15));
+      }
+    });
+
+    // Ouvrir Google Street View à la position du marqueur
+    dom.streetviewBtn.addEventListener('click', function () {
+      const url = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${etat.lat.toFixed(6)},${etat.lon.toFixed(6)}`;
+      window.open(url, '_blank', 'noopener');
+    });
+
+    // Bottom sheet glissable sur mobile
+    dom.sheetToggleBtn.addEventListener('click', function () {
+      const etendu = dom.resultsSheet.classList.toggle('expanded');
+      this.setAttribute('aria-expanded', String(etendu));
+    });
+
+    // Modale Aide
+    dom.helpBtn.addEventListener('click', function () {
+      dom.helpModal.classList.remove('hidden');
+    });
+
+    dom.closeHelpBtn.addEventListener('click', function () {
+      dom.helpModal.classList.add('hidden');
+    });
+
+    dom.helpModal.addEventListener('click', function (e) {
+      if (e.target === dom.helpModal) {
+        dom.helpModal.classList.add('hidden');
+      }
+    });
   }
 
   // --------------------------------------------------------------------------
-  // 7. Recherche Nominatim (Togo), GPS temps réel et Historique (5 max)
+  // 7. Adresse Nominatim temps réel, GPS "Ma position" & Historique navigateur
   // --------------------------------------------------------------------------
-  let minuteurRecherche = null;
-  let controleurRequete = null;
+  const CLE_HISTORIQUE = 'dishpointer_tg_v2_history';
+  const MAX_HISTORIQUE = 5;
+  let timerAdresse = null;
+  let controleurNominatim = null;
 
-  function afficherStatutRecherche(message, estErreur) {
-    if (!message) {
-      dom.searchStatus.textContent = '';
-      dom.searchStatus.classList.add('hidden');
-      dom.searchStatus.classList.remove('error');
+  function afficherStatutAdresse(msg, estErreur) {
+    if (!msg) {
+      dom.addressStatus.textContent = '';
+      dom.addressStatus.classList.add('hidden');
+      dom.addressStatus.classList.remove('error');
       return;
     }
-    dom.searchStatus.textContent = message;
-    dom.searchStatus.classList.remove('hidden');
-    dom.searchStatus.classList.toggle('error', Boolean(estErreur));
+    dom.addressStatus.textContent = msg;
+    dom.addressStatus.classList.remove('hidden');
+    dom.addressStatus.classList.toggle('error', Boolean(estErreur));
   }
 
-  function chargerHistorique() {
+  function lireHistorique() {
     try {
-      const brut = localStorage.getItem(HISTORIQUE_CLE);
+      const brut = localStorage.getItem(CLE_HISTORIQUE);
       const liste = brut ? JSON.parse(brut) : [];
       return Array.isArray(liste) ? liste : [];
     } catch (_e) {
@@ -723,63 +789,60 @@
     }
   }
 
-  function sauvegarderHistorique(liste) {
+  function ecrireHistorique(liste) {
     try {
-      localStorage.setItem(HISTORIQUE_CLE, JSON.stringify(liste));
+      localStorage.setItem(CLE_HISTORIQUE, JSON.stringify(liste));
     } catch (_e) {
-      // Ignorer si le stockage local est bloqué (navigation privée)
+      // Ignorer si le stockage local est indisponible
     }
   }
 
   function ajouterHistorique(nom, lat, lon) {
-    const liste = chargerHistorique();
-    // Éviter les doublons très proches (~20 mètres)
-    const filtree = liste.filter(
+    const liste = lireHistorique().filter(
       (item) =>
         Math.abs(item.lat - lat) > 0.0002 || Math.abs(item.lon - lon) > 0.0002
     );
-    filtree.unshift({
+    liste.unshift({
       nom: nom.trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6))
     });
-    const tronquee = filtree.slice(0, HISTORIQUE_MAX);
-    sauvegarderHistorique(tronquee);
+    ecrireHistorique(liste.slice(0, MAX_HISTORIQUE));
     afficherHistorique();
   }
 
   function afficherHistorique() {
-    const liste = chargerHistorique();
+    const liste = lireHistorique();
     dom.historyList.innerHTML = '';
 
     if (liste.length === 0) {
-      dom.historyContainer.classList.add('hidden');
+      dom.historyBox.classList.add('hidden');
       return;
     }
 
-    dom.historyContainer.classList.remove('hidden');
+    dom.historyBox.classList.remove('hidden');
     liste.forEach((item) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'history-chip';
+      btn.className = 'history-chip-btn';
       btn.textContent = item.nom;
       btn.title = `${item.nom} (${item.lat.toFixed(4)}, ${item.lon.toFixed(4)})`;
       btn.addEventListener('click', function () {
         definirPosition(item.lat, item.lon, false);
         if (map) {
-          map.setView([item.lat, item.lon], Math.max(map.getZoom(), 15));
+          map.setView([item.lat, item.lon], Math.max(map.getZoom(), 16));
         }
-        afficherStatutRecherche(`Position chargée : ${item.nom}`, false);
+        afficherStatutAdresse(`Position chargée : ${item.nom}`, false);
       });
       li.appendChild(btn);
       dom.historyList.appendChild(li);
     });
   }
 
-  function formaterNomCourtNominatim(resultat) {
-    const addr = resultat.address || {};
-    const principal =
+  function extraireNomLieu(item) {
+    const addr = item.address || {};
+    const lieu =
       addr.suburb ||
       addr.neighbourhood ||
       addr.quarter ||
@@ -787,22 +850,21 @@
       addr.town ||
       addr.city ||
       addr.village ||
-      resultat.name ||
-      resultat.display_name.split(',')[0];
+      item.name ||
+      item.display_name.split(',')[0];
     const ville = addr.city || addr.town || addr.state || 'Togo';
-    if (principal && ville && principal !== ville) {
-      return `${principal}, ${ville}`;
+    if (lieu && ville && lieu !== ville) {
+      return `${lieu}, ${ville}`;
     }
-    return principal || 'Lieu au Togo';
+    return lieu || 'Togo';
   }
 
-  function afficherResultatsNominatim(resultats) {
-    dom.searchResults.innerHTML = '';
-
+  function afficherSuggestionsAdresse(resultats) {
+    dom.addressSuggestions.innerHTML = '';
     if (!resultats || resultats.length === 0) {
-      dom.searchResults.classList.add('hidden');
-      afficherStatutRecherche(
-        'Aucun lieu trouvé au Togo. Essayez un quartier ou une ville (ex: Agoè, Kara).',
+      dom.addressSuggestions.classList.add('hidden');
+      afficherStatutAdresse(
+        'Aucun lieu trouvé au Togo. Essayez Agoè, Bè, Kara, Sokodé...',
         true
       );
       return;
@@ -813,55 +875,54 @@
       const lon = parseFloat(item.lon);
       if (Number.isNaN(lat) || Number.isNaN(lon)) return;
 
-      const nomCourt = formaterNomCourtNominatim(item);
+      const titreCourt = extraireNomLieu(item);
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'search-result-item';
+      btn.className = 'suggestion-btn';
 
-      const titre = document.createElement('span');
-      titre.className = 'search-result-title';
-      titre.textContent = nomCourt;
+      const t = document.createElement('span');
+      t.className = 'suggestion-title';
+      t.textContent = titreCourt;
 
-      const sousTitre = document.createElement('span');
-      sousTitre.className = 'search-result-sub';
-      sousTitre.textContent = item.display_name;
+      const sub = document.createElement('span');
+      sub.className = 'suggestion-sub';
+      sub.textContent = item.display_name;
 
-      btn.appendChild(titre);
-      btn.appendChild(sousTitre);
+      btn.appendChild(t);
+      btn.appendChild(sub);
 
       btn.addEventListener('click', function () {
-        dom.searchInput.value = nomCourt;
-        dom.searchResults.classList.add('hidden');
+        dom.addressInput.value = titreCourt;
+        dom.addressSuggestions.classList.add('hidden');
         definirPosition(lat, lon, false);
         if (map) {
           map.setView([lat, lon], 16);
         }
-        ajouterHistorique(nomCourt, lat, lon);
-        afficherStatutRecherche(`Centré sur : ${nomCourt}`, false);
+        ajouterHistorique(titreCourt, lat, lon);
+        afficherStatutAdresse(`Centré sur : ${titreCourt}`, false);
       });
 
       li.appendChild(btn);
-      dom.searchResults.appendChild(li);
+      dom.addressSuggestions.appendChild(li);
     });
 
-    dom.searchResults.classList.remove('hidden');
+    dom.addressSuggestions.classList.remove('hidden');
   }
 
-  async function rechercherAdresseTogo(requete) {
-    const texte = requete.trim();
-    if (texte.length < 2) {
-      dom.searchResults.classList.add('hidden');
-      afficherStatutRecherche('', false);
+  async function chercherAdresseNominatim(requete) {
+    const q = requete.trim();
+    if (q.length < 2) {
+      dom.addressSuggestions.classList.add('hidden');
+      afficherStatutAdresse('', false);
       return;
     }
 
-    if (controleurRequete) {
-      controleurRequete.abort();
+    if (controleurNominatim) {
+      controleurNominatim.abort();
     }
-    controleurRequete = new AbortController();
-
-    afficherStatutRecherche('Recherche au Togo en cours...', false);
+    controleurNominatim = new AbortController();
+    afficherStatutAdresse('Recherche au Togo...', false);
 
     try {
       const url = new URL('https://nominatim.openstreetmap.org/search');
@@ -870,36 +931,31 @@
       url.searchParams.set('limit', '6');
       url.searchParams.set('addressdetails', '1');
       url.searchParams.set('accept-language', 'fr');
-      url.searchParams.set('q', texte);
+      url.searchParams.set('q', q);
 
-      const reponse = await fetch(url.toString(), {
-        signal: controleurRequete.signal,
-        headers: {
-          Accept: 'application/json'
-        }
+      const res = await fetch(url.toString(), {
+        signal: controleurNominatim.signal,
+        headers: { Accept: 'application/json' }
       });
 
-      if (!reponse.ok) {
-        throw new Error(`Erreur HTTP ${reponse.status}`);
-      }
-
-      const donnees = await reponse.json();
-      afficherStatutRecherche('', false);
-      afficherResultatsNominatim(donnees);
-    } catch (erreur) {
-      if (erreur.name === 'AbortError') return;
-      dom.searchResults.classList.add('hidden');
-      afficherStatutRecherche(
-        'Impossible de joindre Nominatim. Vérifiez votre connexion internet.',
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      afficherStatutAdresse('', false);
+      afficherSuggestionsAdresse(data);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      dom.addressSuggestions.classList.add('hidden');
+      afficherStatutAdresse(
+        'Connexion instable : impossible de joindre Nominatim.',
         true
       );
     }
   }
 
-  function utiliserPositionGPS() {
+  function activerMaPositionGPS() {
     if (!('geolocation' in navigator)) {
-      afficherStatutRecherche(
-        'La géolocalisation GPS n’est pas supportée par ce navigateur.',
+      afficherStatutAdresse(
+        'GPS non supporté sur ce navigateur.',
         true
       );
       return;
@@ -907,84 +963,66 @@
 
     dom.gpsBtn.disabled = true;
     dom.gpsBtn.textContent = '📡 GPS...';
-    afficherStatutRecherche('Acquisition de votre position GPS...', false);
+    afficherStatutAdresse('Localisation GPS en cours...', false);
 
     navigator.geolocation.getCurrentPosition(
-      function (position) {
-        const lat = position.coords.latitude;
-        const lon = position.coords.longitude;
-        const precision = Math.round(position.coords.accuracy || 0);
+      function (pos) {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const precision = Math.round(pos.coords.accuracy || 0);
 
         definirPosition(lat, lon, false);
         if (map) {
           map.setView([lat, lon], 17);
         }
 
-        const labelGps = `GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
-        ajouterHistorique(labelGps, lat, lon);
-        afficherStatutRecherche(
-          `Position GPS trouvée (précision ±${precision} m).`,
-          false
-        );
+        ajouterHistorique(`GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`, lat, lon);
+        afficherStatutAdresse(`Position GPS trouvée (±${precision} m).`, false);
 
         dom.gpsBtn.disabled = false;
-        dom.gpsBtn.textContent = '📍 GPS';
+        dom.gpsBtn.textContent = '📍 Ma position';
       },
-      function (erreur) {
-        let msg = 'Impossible d’obtenir votre position GPS.';
-        if (erreur.code === 1) {
-          msg =
-            'Accès GPS refusé. Autorisez la localisation dans votre navigateur.';
-        } else if (erreur.code === 2) {
-          msg = 'Signal GPS indisponible. Sortez à l’extérieur et réessayez.';
-        } else if (erreur.code === 3) {
-          msg = 'Délai GPS dépassé. Réessayez dans un endroit dégagé.';
-        }
-        afficherStatutRecherche(msg, true);
+      function (err) {
+        let msg = 'Impossible de récupérer le GPS.';
+        if (err.code === 1) msg = 'Autorisation GPS refusée.';
+        else if (err.code === 2) msg = 'Signal GPS introuvable à l’intérieur.';
+        else if (err.code === 3) msg = 'Délai GPS dépassé. Réessayez dehors.';
+        afficherStatutAdresse(msg, true);
         dom.gpsBtn.disabled = false;
-        dom.gpsBtn.textContent = '📍 GPS';
+        dom.gpsBtn.textContent = '📍 Ma position';
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0
-      }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   }
 
-  function initialiserRechercheEtGPS() {
-    // Recherche en temps réel pendant la frappe (délai 450 ms pour respecter Nominatim)
-    dom.searchInput.addEventListener('input', function () {
-      clearTimeout(minuteurRecherche);
-      const valeur = this.value;
-      if (valeur.trim().length < 2) {
-        dom.searchResults.classList.add('hidden');
-        afficherStatutRecherche('', false);
+  function initialiserAdresseEtGPS() {
+    dom.addressInput.addEventListener('input', function () {
+      clearTimeout(timerAdresse);
+      const val = this.value;
+      if (val.trim().length < 2) {
+        dom.addressSuggestions.classList.add('hidden');
+        afficherStatutAdresse('', false);
         return;
       }
-      minuteurRecherche = setTimeout(function () {
-        rechercherAdresseTogo(valeur);
-      }, 450);
+      timerAdresse = setTimeout(() => chercherAdresseNominatim(val), 420);
     });
 
-    // Recherche immédiate quand on appuie sur Entrée ou sur la loupe
-    dom.searchForm.addEventListener('submit', function (e) {
+    dom.addressForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      clearTimeout(minuteurRecherche);
-      rechercherAdresseTogo(dom.searchInput.value);
+      clearTimeout(timerAdresse);
+      chercherAdresseNominatim(dom.addressInput.value);
     });
 
-    // Fermer la liste déroulante si on clique ailleurs
     document.addEventListener('click', function (e) {
-      if (!dom.searchForm.contains(e.target)) {
-        dom.searchResults.classList.add('hidden');
+      if (!dom.addressForm.contains(e.target)) {
+        dom.addressSuggestions.classList.add('hidden');
       }
     });
 
-    dom.gpsBtn.addEventListener('click', utiliserPositionGPS);
+    dom.gpsBtn.addEventListener('click', activerMaPositionGPS);
 
     dom.clearHistoryBtn.addEventListener('click', function () {
-      sauvegarderHistorique([]);
+      ecrireHistorique([]);
       afficherHistorique();
     });
 
@@ -992,56 +1030,42 @@
   }
 
   // --------------------------------------------------------------------------
-  // 8. Outils Pro : Boussole, Obstacles (Règle + OSM), Partage, Mode Installateur
+  // 8. Outils Pro : Boussole animée, Obstacles, Copier, WhatsApp, Paramètres URL
   // --------------------------------------------------------------------------
-  function afficherFeedbackPro(message, estErreur) {
-    if (!message) {
-      dom.proFeedback.classList.add('hidden');
-      dom.proFeedback.textContent = '';
+  function afficherToastPro(msg, estErreur) {
+    if (!msg) {
+      dom.proToast.textContent = '';
+      dom.proToast.classList.add('hidden');
+      dom.proToast.classList.remove('error');
       return;
     }
-    dom.proFeedback.textContent = message;
-    dom.proFeedback.classList.remove('hidden');
-    dom.proFeedback.classList.toggle('error', Boolean(estErreur));
+    dom.proToast.textContent = msg;
+    dom.proToast.classList.remove('hidden');
+    dom.proToast.classList.toggle('error', Boolean(estErreur));
   }
 
-  // --- 8.1 Boussole interactive ---
+  // --- 8.1 Boussole temps réel avec aiguille animée ---
   function mettreAJourBoussole(res) {
-    const calcul =
-      res || calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-    const decalageCap =
-      etat.capteurBoussoleActif && etat.capTelephone !== null
-        ? etat.capTelephone
-        : 0;
+    const c = res || calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+    const cap = etat.capteurActif && etat.capTelephone !== null ? etat.capTelephone : 0;
 
-    // La rose pivote selon l'orientation du téléphone (si capteur actif)
     if (dom.compassRose) {
-      dom.compassRose.setAttribute(
-        'transform',
-        `rotate(${-decalageCap} 90 90)`
-      );
+      dom.compassRose.setAttribute('transform', `rotate(${-cap} 70 70)`);
     }
-
-    // L'aiguille verte pointe vers l'azimut du satellite
     if (dom.compassNeedle) {
-      const angleAiguille = calcul.azimutVrai - decalageCap;
-      dom.compassNeedle.setAttribute(
-        'transform',
-        `rotate(${angleAiguille} 90 90)`
-      );
+      dom.compassNeedle.setAttribute('transform', `rotate(${c.azimutVrai - cap} 70 70)`);
     }
-
-    if (dom.compassAzimutLabel) {
-      dom.compassAzimutLabel.textContent = `${calcul.azimutVrai.toFixed(1)}° (${calcul.direction})`;
+    if (dom.compassCapValue) {
+      dom.compassCapValue.textContent = `${c.azimutVrai.toFixed(1)}° (${c.direction})`;
     }
   }
 
-  function gererOrientationTelephone(event) {
+  function surOrientationTelephone(e) {
     let cap = null;
-    if (typeof event.webkitCompassHeading === 'number') {
-      cap = event.webkitCompassHeading;
-    } else if (event.alpha !== null) {
-      cap = (360 - event.alpha) % 360;
+    if (typeof e.webkitCompassHeading === 'number') {
+      cap = e.webkitCompassHeading;
+    } else if (e.alpha !== null) {
+      cap = (360 - e.alpha) % 360;
     }
     if (cap !== null && !Number.isNaN(cap)) {
       etat.capTelephone = cap;
@@ -1049,85 +1073,56 @@
     }
   }
 
-  async function basculerCapteurBoussole() {
-    if (etat.capteurBoussoleActif) {
-      etat.capteurBoussoleActif = false;
+  async function basculerBoussoleTelephone() {
+    if (etat.capteurActif) {
+      etat.capteurActif = false;
       etat.capTelephone = null;
-      window.removeEventListener('deviceorientationabsolute', gererOrientationTelephone);
-      window.removeEventListener('deviceorientation', gererOrientationTelephone);
+      window.removeEventListener('deviceorientationabsolute', surOrientationTelephone);
+      window.removeEventListener('deviceorientation', surOrientationTelephone);
       dom.compassSensorBtn.classList.remove('active');
-      dom.compassSensorBtn.textContent = '🧭 Activer capteur téléphone';
+      dom.compassSensorBtn.textContent = '🧭 Boussole téléphone';
       mettreAJourBoussole();
       return;
     }
 
-    // Permission spécifique requise sur iOS 13+
     if (
       typeof DeviceOrientationEvent !== 'undefined' &&
       typeof DeviceOrientationEvent.requestPermission === 'function'
     ) {
       try {
-        const permission = await DeviceOrientationEvent.requestPermission();
-        if (permission !== 'granted') {
-          afficherFeedbackPro(
-            'Permission boussole refusée sur cet appareil.',
-            true
-          );
+        const perm = await DeviceOrientationEvent.requestPermission();
+        if (perm !== 'granted') {
+          afficherToastPro('Permission boussole refusée.', true);
           return;
         }
-      } catch (_e) {
-        afficherFeedbackPro(
-          'Impossible d’activer le capteur boussole.',
-          true
-        );
+      } catch (_err) {
+        afficherToastPro('Capteur boussole inaccessible.', true);
         return;
       }
     }
 
     if (!('DeviceOrientationEvent' in window)) {
-      afficherFeedbackPro(
-        'Capteur magnétique non disponible sur ce navigateur.',
-        true
-      );
+      afficherToastPro('Capteur magnétique absent sur cet appareil.', true);
       return;
     }
 
-    etat.capteurBoussoleActif = true;
-    window.addEventListener('deviceorientationabsolute', gererOrientationTelephone);
-    window.addEventListener('deviceorientation', gererOrientationTelephone);
+    etat.capteurActif = true;
+    window.addEventListener('deviceorientationabsolute', surOrientationTelephone);
+    window.addEventListener('deviceorientation', surOrientationTelephone);
     dom.compassSensorBtn.classList.add('active');
-    dom.compassSensorBtn.textContent = '🧭 Capteur téléphone actif';
-    afficherFeedbackPro('', false);
+    dom.compassSensorBtn.textContent = '🧭 Capteur actif';
+    afficherToastPro('', false);
   }
 
-  // --- 8.2 Outil "Voir les obstacles" (Règle + Overpass API OSM gratuite) ---
-  let dernieresDonneesOsm = [];
+  // --- 8.2 Vérifier les obstacles (Ligne d'élévation + hauteurs + OSM Overpass) ---
+  let obstaclesOsm = [];
 
-  function calculerHauteurMaxObstacle(distanceM, elevationDeg, hauteurAntenneM) {
-    if (elevationDeg <= 0) return 0;
-    return hauteurAntenneM + distanceM * Math.tan(degVersRad(elevationDeg));
+  function hauteurMaxObstacle(distM, elevDeg, hAntenne) {
+    if (elevDeg <= 0) return 0;
+    return hAntenne + distM * Math.tan(degVersRad(elevDeg));
   }
 
-  function mettreAJourRegleObstacles(res) {
-    const calcul =
-      res || calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-    const hAntenne = etat.hauteurAntenneM;
-    const dist = etat.distanceObstacleM;
-
-    dom.antennaHeightVal.textContent = `${hAntenne} m`;
-    dom.obstacleDistVal.textContent = `${dist} m`;
-
-    if (calcul.elevation <= 0) {
-      dom.obstacleRuleResult.innerHTML =
-        'Satellite sous l’horizon : aucun dégagement possible.';
-      return;
-    }
-
-    const hMax = calculerHauteurMaxObstacle(dist, calcul.elevation, hAntenne);
-    dom.obstacleRuleResult.innerHTML = `À <strong>${dist} m</strong> devant la parabole, un bâtiment ou arbre ne doit pas dépasser <strong>${hMax.toFixed(1)} m</strong> de haut.`;
-  }
-
-  function calculerDistanceEtCap(lat1, lon1, lat2, lon2) {
+  function distanceEtCap(lat1, lon1, lat2, lon2) {
     const R = 6371000;
     const phi1 = degVersRad(lat1);
     const phi2 = degVersRad(lat2);
@@ -1137,346 +1132,282 @@
     const a =
       Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
       Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLam / 2) * Math.sin(dLam / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    const distance = R * c;
+    const dist = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
     const y = Math.sin(dLam) * Math.cos(phi2);
     const x =
       Math.cos(phi1) * Math.sin(phi2) -
       Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
     const cap = (radVersDeg(Math.atan2(y, x)) + 360) % 360;
-
-    return { distance, cap };
+    return { dist, cap };
   }
 
-  function differenceAngleDeg(a, b) {
-    let diff = ((a - b + 540) % 360) - 180;
-    return Math.abs(diff);
-  }
+  function mettreAJourObstacles(res) {
+    const c = res || calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+    const hAnt = etat.hauteurAntenneM;
+    const dObst = etat.distanceObstacleM;
 
-  function dessinerReperesObstaclesCarte(res) {
-    if (!groupeObstaclesCarte) return;
-    groupeObstaclesCarte.clearLayers();
-    if (!etat.obstaclesActifs) return;
+    if (dom.antennaHVal) dom.antennaHVal.textContent = `${hAnt} m`;
+    if (dom.obstacleDVal) dom.obstacleDVal.textContent = `${dObst} m`;
 
-    const calcul =
-      res || calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-    if (calcul.elevation <= 0) return;
+    const hMax = hauteurMaxObstacle(dObst, c.elevation, hAnt);
 
-    // Repères de distance sur la ligne verte : 15m, 30m, 50m, 100m, 150m
-    const paliers = [15, 30, 50, 100, 150];
-    paliers.forEach((d) => {
-      const pt = calculerPointDestination(
-        etat.lat,
-        etat.lon,
-        calcul.azimutVrai,
-        d
-      );
-      const hMax = calculerHauteurMaxObstacle(
-        d,
-        calcul.elevation,
-        etat.hauteurAntenneM
-      );
-      const badge = L.divIcon({
-        className: 'obstacle-map-badge-wrap',
-        iconSize: [96, 22],
-        iconAnchor: [48, 11],
-        html: `<div class="obstacle-map-badge">${d}m → max ${hMax.toFixed(0)}m</div>`
-      });
-      L.marker(pt, { icon: badge, interactive: false }).addTo(
-        groupeObstaclesCarte
-      );
-    });
-
-    // Afficher aussi les bâtiments/arbres OSM détectés dans le cône de visée
-    dernieresDonneesOsm.forEach((obs) => {
-      const couleur = obs.bloque ? '#dc2626' : '#f59e0b';
-      L.circleMarker([obs.lat, obs.lon], {
-        radius: 6,
-        color: '#ffffff',
-        weight: 1.5,
-        fillColor: couleur,
-        fillOpacity: 0.9
-      })
-        .bindPopup(
-          `<strong>${obs.label}</strong><br>Distance : ${Math.round(obs.distance)} m<br>${obs.infoHauteur}`
-        )
-        .addTo(groupeObstaclesCarte);
-    });
-  }
-
-  function estimerHauteurOsm(tags) {
-    if (!tags) return null;
-    if (tags.height) {
-      const h = parseFloat(String(tags.height).replace(',', '.'));
-      if (!Number.isNaN(h)) return h;
+    if (dom.obstacleSummary) {
+      dom.obstacleSummary.innerHTML =
+        c.elevation <= 0
+          ? 'Satellite sous l’horizon (élévation ≤ 0°).'
+          : `À <strong>${dObst} m</strong>, hauteur maximale autorisée : <strong>${hMax.toFixed(1)} m</strong>.`;
     }
-    if (tags['building:levels']) {
-      const niveaux = parseFloat(String(tags['building:levels']));
-      if (!Number.isNaN(niveaux)) return niveaux * 3.2;
+
+    // Mettre à jour le schéma SVG de la ligne d'élévation
+    if (dom.elevRayLine && dom.elevObstLine) {
+      const yAnt = 92 - Math.min(20, hAnt) * 0.8;
+      const xEnd = 258;
+      const dx = xEnd - 28;
+      const dy = c.elevation > 0 ? Math.min(72, Math.tan(degVersRad(c.elevation)) * 75) : 0;
+      const yEnd = Math.max(10, yAnt - dy);
+
+      dom.elevRayLine.setAttribute('y1', yAnt.toFixed(1));
+      dom.elevRayLine.setAttribute('y2', yEnd.toFixed(1));
+
+      const ratioD = (dObst - 5) / 195;
+      const xObst = 48 + ratioD * 190;
+      const tRay = (xObst - 28) / dx;
+      const yObstTop = yAnt - tRay * (yAnt - yEnd);
+
+      dom.elevObstLine.setAttribute('x1', xObst.toFixed(1));
+      dom.elevObstLine.setAttribute('x2', xObst.toFixed(1));
+      dom.elevObstLine.setAttribute('y2', Math.max(10, yObstTop).toFixed(1));
+
+      dom.elevObstLabel.setAttribute('x', xObst.toFixed(1));
+      dom.elevObstLabel.textContent = `${dObst} m`;
+
+      dom.elevMaxLabel.setAttribute('x', Math.min(210, xObst + 8).toFixed(1));
+      dom.elevMaxLabel.setAttribute('y', Math.max(16, yObstTop - 2).toFixed(1));
+      dom.elevMaxLabel.textContent = `Max ${hMax.toFixed(0)} m`;
     }
-    return null;
+
+    // Marqueurs d'altitude sur la carte le long de la ligne verte
+    if (groupeObstaclesCarte) {
+      groupeObstaclesCarte.clearLayers();
+      if (etat.obstaclesActifs && c.elevation > 0) {
+        [15, 30, 50, 100, 150].forEach((d) => {
+          const pt = calculerPointDestination(etat.lat, etat.lon, c.azimutVrai, d);
+          const hm = hauteurMaxObstacle(d, c.elevation, hAnt);
+          const badge = L.divIcon({
+            className: 'sightline-dist-badge',
+            iconSize: [90, 20],
+            iconAnchor: [45, 10],
+            html: `<div class="obstacle-map-pill">${d}m : max ${hm.toFixed(0)}m</div>`
+          });
+          L.marker(pt, { icon: badge, interactive: false }).addTo(groupeObstaclesCarte);
+        });
+
+        obstaclesOsm.forEach((o) => {
+          L.circleMarker([o.lat, o.lon], {
+            radius: 6,
+            color: '#FFFFFF',
+            weight: 1.5,
+            fillColor: o.bloque ? '#FF3B30' : '#F59E0B',
+            fillOpacity: 0.9
+          })
+            .bindPopup(`<strong>${o.label}</strong><br>${Math.round(o.dist)} m — ${o.info}`)
+            .addTo(groupeObstaclesCarte);
+        });
+      }
+    }
   }
 
-  async function scannerObstaclesOSM() {
-    const calcul = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-    dom.osmObstaclesStatus.textContent =
-      'Analyse des bâtiments et arbres OpenStreetMap en cours...';
-    dom.osmObstaclesList.innerHTML = '';
+  async function scannerBatimentsOSM() {
+    const c = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+    dom.osmStatusText.textContent = 'Analyse des bâtiments / arbres OpenStreetMap...';
+    dom.osmList.innerHTML = '';
 
-    const requeteOverpass = `
+    const q = `
       [out:json][timeout:10];
       (
         way["building"](around:160,${etat.lat},${etat.lon});
         node["natural"="tree"](around:160,${etat.lat},${etat.lon});
         way["natural"="wood"](around:160,${etat.lat},${etat.lon});
-        way["landuse"="forest"](around:160,${etat.lat},${etat.lon});
       );
       out center tags;
     `;
 
     try {
-      const reponse = await fetch('https://overpass-api.de/api/interpreter', {
+      const rep = await fetch('https://overpass-api.de/api/interpreter', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
-        },
-        body: 'data=' + encodeURIComponent(requeteOverpass)
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'data=' + encodeURIComponent(q)
       });
+      if (!rep.ok) throw new Error(`HTTP ${rep.status}`);
+      const json = await rep.json();
+      const elems = Array.isArray(json.elements) ? json.elements : [];
 
-      if (!reponse.ok) {
-        throw new Error(`HTTP ${reponse.status}`);
-      }
+      const trouves = [];
+      elems.forEach((el) => {
+        const lat = el.lat !== undefined ? el.lat : el.center && el.center.lat;
+        const lon = el.lon !== undefined ? el.lon : el.center && el.center.lon;
+        if (typeof lat !== 'number' || typeof lon !== 'number') return;
 
-      const json = await reponse.json();
-      const elements = Array.isArray(json.elements) ? json.elements : [];
-
-      const dansAxe = [];
-      elements.forEach((el) => {
-        const ptLat = el.lat !== undefined ? el.lat : el.center && el.center.lat;
-        const ptLon = el.lon !== undefined ? el.lon : el.center && el.center.lon;
-        if (typeof ptLat !== 'number' || typeof ptLon !== 'number') return;
-
-        const { distance, cap } = calculerDistanceEtCap(
-          etat.lat,
-          etat.lon,
-          ptLat,
-          ptLon
-        );
-        if (distance < 3 || distance > 160) return;
-
-        // Garder les obstacles dans un cône de ±22° autour de la ligne verte
-        if (differenceAngleDeg(cap, calcul.azimutVrai) > 22) return;
+        const { dist, cap } = distanceEtCap(etat.lat, etat.lon, lat, lon);
+        if (dist < 3 || dist > 160) return;
+        const diff = Math.abs(((cap - c.azimutVrai + 540) % 360) - 180);
+        if (diff > 22) return;
 
         const tags = el.tags || {};
-        const estArbre =
-          tags.natural === 'tree' ||
-          tags.natural === 'wood' ||
-          tags.landuse === 'forest';
-        const label = tags.name
-          ? tags.name
-          : estArbre
-            ? 'Arbre / Zone boisée'
-            : 'Bâtiment';
+        const label = tags.name || (tags.natural ? 'Arbre / Bois' : 'Bâtiment');
+        let h = null;
+        if (tags.height) h = parseFloat(String(tags.height).replace(',', '.'));
+        else if (tags['building:levels']) h = parseFloat(tags['building:levels']) * 3.2;
+        if (Number.isNaN(h)) h = null;
 
-        const hEstimee = estimerHauteurOsm(tags);
-        const hMax = calculerHauteurMaxObstacle(
-          distance,
-          calcul.elevation,
-          etat.hauteurAntenneM
-        );
-        const bloque = hEstimee !== null && hEstimee > hMax;
-        const infoHauteur =
-          hEstimee !== null
-            ? `Hauteur ~${hEstimee.toFixed(1)} m (max ${hMax.toFixed(1)} m)`
-            : `Hauteur max autorisée : ${hMax.toFixed(1)} m`;
-
-        dansAxe.push({
-          lat: ptLat,
-          lon: ptLon,
-          distance,
-          label,
-          hEstimee,
-          hMax,
-          bloque,
-          infoHauteur
-        });
+        const hm = hauteurMaxObstacle(dist, c.elevation, etat.hauteurAntenneM);
+        const bloque = h !== null && h > hm;
+        const info = h !== null ? `~${h.toFixed(1)} m (max ${hm.toFixed(1)} m)` : `Max ${hm.toFixed(1)} m`;
+        trouves.push({ lat, lon, dist, label, bloque, info });
       });
 
-      dansAxe.sort((a, b) => a.distance - b.distance);
-      dernieresDonneesOsm = dansAxe.slice(0, 12);
+      trouves.sort((a, b) => a.dist - b.dist);
+      obstaclesOsm = trouves.slice(0, 10);
 
-      if (dernieresDonneesOsm.length === 0) {
-        dom.osmObstaclesStatus.textContent =
-          'Aucun bâtiment ou arbre répertorié dans OSM dans cette direction (160 m). Vérifiez visuellement sur la vue Satellite.';
+      if (obstaclesOsm.length === 0) {
+        dom.osmStatusText.textContent = 'Aucun bâtiment OSM dans cet axe (160 m). Vérifiez la vue Satellite.';
       } else {
-        dom.osmObstaclesStatus.textContent = `${dernieresDonneesOsm.length} élément(s) OSM trouvé(s) dans l'axe du satellite :`;
-        dernieresDonneesOsm.forEach((obs) => {
+        dom.osmStatusText.textContent = `${obstaclesOsm.length} obstacle(s) OSM repéré(s) :`;
+        obstaclesOsm.forEach((o) => {
           const li = document.createElement('li');
-          li.className = `osm-obstacle-item ${obs.bloque ? 'risque' : 'ok'}`;
-
-          const gauche = document.createElement('span');
-          gauche.textContent = `${obs.label} (${Math.round(obs.distance)} m)`;
-
-          const droite = document.createElement('strong');
-          droite.textContent = obs.bloque
-            ? `⚠️ ${obs.infoHauteur}`
-            : obs.infoHauteur;
-
-          li.appendChild(gauche);
-          li.appendChild(droite);
-          dom.osmObstaclesList.appendChild(li);
+          li.className = `osm-item ${o.bloque ? 'warn' : ''}`;
+          const g = document.createElement('span');
+          g.textContent = `${o.label} (${Math.round(o.dist)} m)`;
+          const d = document.createElement('strong');
+          d.textContent = o.bloque ? `⚠️ ${o.info}` : o.info;
+          li.appendChild(g);
+          li.appendChild(d);
+          dom.osmList.appendChild(li);
         });
       }
-
-      dessinerReperesObstaclesCarte(calcul);
-    } catch (_err) {
-      dom.osmObstaclesStatus.textContent =
-        'Serveur OSM Overpass occupé ou hors ligne. Utilisez la règle ci-dessus et les repères verts sur la carte.';
+      mettreAJourObstacles(c);
+    } catch (_e) {
+      dom.osmStatusText.textContent = 'Serveur OSM indisponible : utilisez la courbe et les repères sur la carte.';
     }
   }
 
-  function basculerOutilObstacles() {
-    etat.obstaclesActifs = !etat.obstaclesActifs;
-    dom.obstaclesBtn.classList.toggle('active', etat.obstaclesActifs);
-    dom.obstaclesPanel.classList.toggle('hidden', !etat.obstaclesActifs);
-
-    if (etat.obstaclesActifs) {
-      const calcul = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-      mettreAJourRegleObstacles(calcul);
-      dessinerReperesObstaclesCarte(calcul);
-      scannerObstaclesOSM();
-    } else if (groupeObstaclesCarte) {
-      groupeObstaclesCarte.clearLayers();
-    }
-  }
-
-  // --- 8.3 Partage de position par lien URL ---
-  function lireParametresURL() {
-    const params = new URLSearchParams(window.location.search);
-    const latParam = parseFloat(params.get('lat'));
-    const lonParam = parseFloat(params.get('lon'));
-    const satParam = parseFloat(params.get('sat'));
-
-    if (
-      !Number.isNaN(latParam) &&
-      !Number.isNaN(lonParam) &&
-      latParam >= -90 &&
-      latParam <= 90 &&
-      lonParam >= -180 &&
-      lonParam <= 180
-    ) {
-      etat.lat = latParam;
-      etat.lon = lonParam;
-    }
-
-    if (!Number.isNaN(satParam) && satParam >= -180 && satParam <= 180) {
-      etat.satLon = satParam;
-    }
-  }
-
-  async function partagerPosition() {
-    const url = new URL(window.location.href);
-    url.searchParams.set('lat', etat.lat.toFixed(5));
-    url.searchParams.set('lon', etat.lon.toFixed(5));
-    url.searchParams.set('sat', etat.satLon.toFixed(1));
-    const lien = url.toString();
+  // --- 8.3 Copier réglages + Partager WhatsApp + Paramètres URL ---
+  async function copierReglages() {
+    const c = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+    const skewTxt = c.skewLnb > 0 ? `+${c.skewLnb.toFixed(1)}` : c.skewLnb.toFixed(1);
+    const texte = `Azimut ${c.azimutVrai.toFixed(1)}°, Élévation ${c.elevation.toFixed(1)}°, Skew ${skewTxt}°`;
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(lien);
-        afficherFeedbackPro(
-          '✅ Lien copié ! Envoyez-le par WhatsApp ou SMS.',
-          false
-        );
+        await navigator.clipboard.writeText(texte);
+        afficherToastPro(`✅ Copié : ${texte}`, false);
         return;
       }
     } catch (_e) {
       // Fallback ci-dessous
     }
-
-    window.prompt('Copiez ce lien de pointage Dish! TG :', lien);
+    window.prompt('Copiez les réglages :', texte);
   }
 
-  // --- 8.4 Mode installateur (plein écran gros chiffres au soleil) ---
-  function obtenirNomSatelliteActif() {
-    const match = SATELLITES_TOGO.find(
-      (s) => Math.abs(s.lon - etat.satLon) < 0.01
-    );
-    return match
-      ? match.nom
-      : `Satellite personnalisé (${formaterLongitudeSat(etat.satLon)})`;
+  function partagerSurWhatsApp() {
+    const c = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
+    const skewTxt = c.skewLnb > 0 ? `+${c.skewLnb.toFixed(1)}` : c.skewLnb.toFixed(1);
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('lat', etat.lat.toFixed(5));
+    url.searchParams.set('lon', etat.lon.toFixed(5));
+    url.searchParams.set('sat', etat.satLon.toFixed(1));
+
+    const satActif = SATELLITES_TOGO.find((s) => Math.abs(s.lon - etat.satLon) < 0.01);
+    const nomSat = satActif ? satActif.nom : `Satellite ${formaterSatLon(etat.satLon)}`;
+
+    const message =
+      `📡 *Dishpointer Togo* 🇹🇬\n` +
+      `Satellite : ${nomSat}\n` +
+      `Direction : ${c.direction} à ${c.azimutVrai.toFixed(1)}° (Mag ${c.azimutMagnetique.toFixed(1)}°)\n` +
+      `Élévation : ${c.elevation.toFixed(1)}° | Skew LNB : ${skewTxt}°\n` +
+      `Position : ${url.toString()}`;
+
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, '_blank', 'noopener');
   }
 
-  function mettreAJourModeInstallateur(res, skewSigne, skewTexte, distArrondie) {
-    if (!dom.instAzimutVrai) return;
-    dom.instSatName.textContent = obtenirNomSatelliteActif();
-    dom.instAzimutVrai.textContent = `${res.azimutVrai.toFixed(1)}°`;
-    dom.instDirection.textContent = res.direction;
-    dom.instAzimutMag.textContent = `${res.azimutMagnetique.toFixed(1)}°`;
-    dom.instElevation.textContent = `${res.elevation.toFixed(1)}°`;
-    dom.instSkew.textContent = `${skewSigne}°`;
-    dom.instSkewSens.textContent = skewTexte;
-    dom.instCoords.textContent = `Position : ${formaterLatitude(etat.lat)}, ${formaterLongitude(etat.lon)}`;
-    dom.instDistance.textContent = `Distance : ${distArrondie} km`;
+  function lireParametresURL() {
+    const p = new URLSearchParams(window.location.search);
+    const lat = parseFloat(p.get('lat'));
+    const lon = parseFloat(p.get('lon'));
+    const sat = parseFloat(p.get('sat'));
+
+    if (!Number.isNaN(lat) && !Number.isNaN(lon) && lat >= -85 && lat <= 85 && lon >= -180 && lon <= 180) {
+      etat.lat = lat;
+      etat.lon = lon;
+    }
+    if (!Number.isNaN(sat) && sat >= -180 && sat <= 180) {
+      etat.satLon = sat;
+    }
   }
 
   function initialiserOutilsPro() {
-    dom.compassSensorBtn.addEventListener('click', basculerCapteurBoussole);
-    dom.obstaclesBtn.addEventListener('click', basculerOutilObstacles);
-    dom.refreshOsmBtn.addEventListener('click', scannerObstaclesOSM);
+    dom.compassSensorBtn.addEventListener('click', basculerBoussoleTelephone);
 
-    dom.antennaHeightRange.addEventListener('input', function () {
-      etat.hauteurAntenneM = parseFloat(this.value) || 3;
-      const calcul = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-      mettreAJourRegleObstacles(calcul);
-      if (etat.obstaclesActifs) {
-        dessinerReperesObstaclesCarte(calcul);
+    dom.obstaclesBtn.addEventListener('click', function () {
+      etat.obstaclesActifs = !etat.obstaclesActifs;
+      this.classList.toggle('active', etat.obstaclesActifs);
+      dom.obstaclesDrawer.classList.toggle('hidden', !etat.obstaclesActifs);
+      mettreAJourObstacles();
+      if (etat.obstaclesActifs && obstaclesOsm.length === 0) {
+        scannerBatimentsOSM();
       }
     });
 
-    dom.obstacleDistRange.addEventListener('input', function () {
+    dom.scanOsmBtn.addEventListener('click', scannerBatimentsOSM);
+
+    dom.antennaHRange.addEventListener('input', function () {
+      etat.hauteurAntenneM = parseFloat(this.value) || 3;
+      mettreAJourObstacles();
+    });
+
+    dom.obstacleDRange.addEventListener('input', function () {
       etat.distanceObstacleM = parseFloat(this.value) || 50;
-      const calcul = calculerPointageSatellite(etat.lat, etat.lon, etat.satLon);
-      mettreAJourRegleObstacles(calcul);
+      mettreAJourObstacles();
     });
 
-    dom.shareBtn.addEventListener('click', partagerPosition);
-
-    dom.installerModeBtn.addEventListener('click', function () {
-      dom.installerOverlay.classList.remove('hidden');
-    });
-
-    dom.closeInstallerBtn.addEventListener('click', function () {
-      dom.installerOverlay.classList.add('hidden');
-    });
+    dom.copySettingsBtn.addEventListener('click', copierReglages);
+    dom.whatsappShareBtn.addEventListener('click', partagerSurWhatsApp);
   }
 
   // --------------------------------------------------------------------------
-  // 9. Démarrage de l'application
+  // 9. Démarrage
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', function () {
     lireParametresURL();
     initialiserSatellites();
 
-    // Synchroniser le sélecteur satellite si un paramètre URL ?sat= a été chargé
-    const matchSatUrl = SATELLITES_TOGO.find(
-      (s) => Math.abs(s.lon - etat.satLon) < 0.01
-    );
-    dom.satSelect.value = matchSatUrl ? String(matchSatUrl.lon) : 'manuel';
-    dom.satManual.value = etat.satLon.toFixed(1);
+    // Synchroniser la sélection satellite si ?sat= présent dans l'URL
+    const satUrl = SATELLITES_TOGO.find((s) => Math.abs(s.lon - etat.satLon) < 0.01);
+    if (satUrl) {
+      satelliteSelectionneId = satUrl.id;
+      dom.satSelect.value = satUrl.id;
+      dom.satUsageNote.textContent = satUrl.usage;
+    } else if (etat.satLon !== 36.0) {
+      satelliteSelectionneId = 'manuel';
+      dom.satSelect.value = 'manuel';
+      dom.manualSatBox.classList.remove('hidden');
+      dom.manualSatInput.value = etat.satLon.toFixed(1);
+      dom.satUsageNote.textContent = `Satellite personnalisé à ${formaterSatLon(etat.satLon)}`;
+    }
 
-    initialiserBoutonsCouches();
-    initialiserRechercheEtGPS();
+    initialiserInterface();
+    initialiserAdresseEtGPS();
     initialiserOutilsPro();
     initialiserCarte();
 
-    // Zoomer plus près si la position provient d'un lien partagé (?lat=...&lon=...)
-    const paramsUrl = new URLSearchParams(window.location.search);
-    if (paramsUrl.has('lat') && paramsUrl.has('lon') && map) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('lat') && params.has('lon') && map) {
       map.setView([etat.lat, etat.lon], 16);
     }
 
-    mettreAJourTout();
+    mettreAJourResultats();
   });
 })();

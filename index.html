@@ -3,10 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Dish! TG — Pointage Satellite au Togo</title>
-  <meta name="description" content="Application de pointage d'antenne parabolique en temps réel pour le Togo (Canal+ Afrique, Eutelsat, Astra, Nilesat...).">
+  <title>Dishpointer Togo 🇹🇬 — Pointage Satellite Pro</title>
+  <meta name="description" content="Application professionnelle de pointage d'antenne satellite pour tout le Togo. Calcul exact Azimut, Élévation et Skew LNB en temps réel.">
 
-  <!-- Feuille de style Leaflet (carte interactive gratuite) -->
+  <!-- Police moderne Inter (avec display=swap pour chargement rapide au Togo) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS -->
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -14,338 +19,347 @@
     crossorigin=""
   >
 
-  <!-- Feuille de style principale de Dish! TG -->
+  <!-- Styles PRO V2 -->
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- En-tête de l'application -->
+  <!-- Header en haut : Logo à gauche, boutons Carte / Satellite / Hybride / Aide à droite -->
   <header class="app-header">
     <div class="brand">
-      <span class="brand-logo" aria-hidden="true">📡</span>
-      <div>
-        <h1 class="brand-title">Dish! <span class="brand-tg">TG</span></h1>
-        <p class="brand-subtitle">Pointage satellite temps réel — Togo</p>
+      <div class="brand-icon" aria-hidden="true">📡</div>
+      <div class="brand-text">
+        <h1 class="brand-title">Dishpointer Togo <span aria-label="Togo">🇹🇬</span></h1>
+        <p class="brand-subtitle">Pointage satellite professionnel</p>
       </div>
     </div>
 
-    <!-- Coordonnées GPS actives en temps réel -->
-    <div class="coords-badge" id="coords-badge" aria-live="polite">
-      <span class="coords-label">Position :</span>
-      <span id="coord-lat">6.1375° N</span>,
-      <span id="coord-lon">1.2224° E</span>
-    </div>
+    <nav class="header-actions" aria-label="Modes de carte et aide">
+      <div class="segmented-control" role="group" aria-label="Fond de carte">
+        <button type="button" class="seg-btn" data-layer="carte">Carte</button>
+        <button type="button" class="seg-btn" data-layer="satellite">Satellite</button>
+        <button type="button" class="seg-btn active" data-layer="hybride">Hybride</button>
+      </div>
+      <button type="button" id="help-btn" class="btn-help">Aide</button>
+    </nav>
   </header>
 
-  <!-- Barre de commande supérieure façon DishPointer : Recherche + GPS + Satellite -->
-  <section class="top-command-bar" aria-label="Recherche d'adresse et choix du satellite">
-    <div class="command-grid">
-      <!-- Recherche d'adresse au Togo + GPS -->
-      <div class="command-search">
-        <form id="search-form" class="search-form" autocomplete="off">
-          <div class="search-input-wrap">
-            <input
-              type="search"
-              id="search-input"
-              class="input-control"
-              placeholder="Entrez votre quartier, ex: Agoè, Bè, Adidogomé, Kégué, Sokodé, Kara, Dapaong..."
-              aria-label="Rechercher un quartier ou une ville au Togo"
-            >
-            <button type="submit" id="search-btn" class="btn btn-dark" title="Rechercher">
-              🔍
-            </button>
-            <button type="button" id="gps-btn" class="btn btn-gps-compact" title="Utiliser ma position GPS">
-              📍 GPS
-            </button>
-          </div>
-          <!-- Liste déroulante flottante des résultats Nominatim -->
-          <ul id="search-results" class="search-results hidden" role="listbox" aria-label="Résultats de recherche"></ul>
-        </form>
-      </div>
+  <!-- Layout principal PRO : 65% Carte à gauche / 35% Panneau fixe à droite (Bottom Sheet sur mobile) -->
+  <main class="workspace">
+    <!-- Zone Carte (65% sur PC, 60% en haut sur mobile) -->
+    <section class="map-pane" aria-label="Carte interactive de pointage">
+      <div id="map"></div>
 
-      <!-- Choix du satellite + saisie manuelle -->
-      <div class="command-satellite">
-        <select id="satellite-select" class="input-control select-control" aria-label="Choisissez votre satellite">
-          <!-- Options générées dynamiquement par app.js -->
-        </select>
-
-        <div class="manual-input-group">
-          <input
-            type="text"
-            id="satellite-manual"
-            class="input-control manual-sat-input"
-            placeholder="Ex: 36E"
-            value="36.0"
-            inputmode="decimal"
-            aria-label="Longitude manuelle du satellite"
-            title="Longitude manuelle (°E positif, °W négatif, ex: 36E ou -7.0)"
-          >
-          <button type="button" id="apply-manual-sat" class="btn btn-primary" title="Appliquer la longitude manuelle">
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Barre d'état + 5 dernières positions recherchées -->
-    <div class="command-meta">
-      <p id="search-status" class="status-text hidden" aria-live="polite"></p>
-      <div id="history-container" class="history-container hidden">
-        <span class="history-title">🕒 Récents :</span>
-        <ul id="history-list" class="history-list"></ul>
-        <button type="button" id="clear-history-btn" class="history-clear-btn">
-          Effacer
+      <!-- Boutons rapides flottants sur la carte -->
+      <div class="map-floating-controls">
+        <button type="button" id="center-marker-btn" class="map-pill-btn" title="Recentrer sur le marqueur rouge">
+          🎯 Recentrer
+        </button>
+        <button type="button" id="streetview-btn" class="map-pill-btn" title="Ouvrir Google Street View à cette position">
+          🚶 Street View
         </button>
       </div>
-    </div>
-  </section>
 
-  <!-- Conteneur principal : Grande carte centrale (gauche/haut) + Panneau de résultats (droite/bas) -->
-  <main class="app-layout">
-    <!-- Section Carte -->
-    <section class="map-section" aria-label="Carte de pointage satellite">
-      <!-- Boutons de bascule entre Vue Carte / Vue Satellite / Vue Hybride -->
-      <div class="map-layer-switcher" role="group" aria-label="Type de vue de la carte">
-        <button type="button" class="layer-btn" data-layer="carte">🗺️ Carte</button>
-        <button type="button" class="layer-btn active" data-layer="hybride">🛰️ Hybride</button>
-        <button type="button" class="layer-btn" data-layer="satellite">🌍 Satellite</button>
+      <!-- Info-bulle d'aide rapide en bas de la carte -->
+      <div class="map-tip-pill">
+        Glissez le <span class="dot-red"></span> <strong>marqueur rouge</strong> ou touchez la carte
       </div>
-
-      <!-- Mini HUD DishPointer directement sur la carte pour lecture instantanée sur le toit -->
-      <div class="map-hud" id="map-hud" aria-live="polite">
-        <span class="hud-item">Az <strong id="hud-azimut">--.-°</strong></span>
-        <span class="hud-sep">|</span>
-        <span class="hud-item">Élév <strong id="hud-elevation">--.-°</strong></span>
-        <span class="hud-sep">|</span>
-        <span class="hud-item">Skew <strong id="hud-skew">--.-°</strong></span>
-      </div>
-
-      <!-- Info-bulle rapide d'utilisation sur la carte -->
-      <div class="map-hint">
-        Touchez la carte ou glissez le <strong>marqueur rouge</strong> vers votre toit
-      </div>
-
-      <!-- Conteneur de la carte Leaflet -->
-      <div id="map"></div>
     </section>
 
-    <!-- Panneau de résultats et Outils Pro (à droite sur PC, en bas sur mobile) -->
-    <aside class="panel-section" aria-label="Résultats et outils de pointage">
-      <!-- Alerte si satellite sous l'horizon -->
-      <div id="horizon-warning" class="warning-box hidden" role="alert">
-        ⚠️ Ce satellite est sous l'horizon depuis cette position (élévation ≤ 0°).
-      </div>
+    <!-- Panneau de résultats PRO (35% fixe à droite sur PC, Bottom Sheet glissable sur mobile) -->
+    <aside class="results-sheet" id="results-sheet" aria-label="Paramètres et résultats de pointage">
+      <!-- Poignée de glissement pour mobile (Bottom Sheet) -->
+      <button type="button" id="sheet-toggle-btn" class="sheet-handle-bar" aria-label="Agrandir ou réduire le panneau de résultats" aria-expanded="false">
+        <span class="sheet-handle"></span>
+        <span class="sheet-handle-label">Réglages &amp; Coordonnées</span>
+      </button>
 
-      <!-- Bloc 1 : Résultats en temps réel (gros chiffres lisibles au soleil) -->
-      <section class="card results-card" aria-live="polite">
-        <div class="results-header">
-          <h2 class="section-title">Réglages de la parabole</h2>
-          <span class="sat-badge" id="active-sat-label">36.0° E</span>
+      <div class="sheet-content">
+        <!-- Carte 1 : Votre adresse (Nominatim), GPS "Ma position", Historique & Lat/Lon -->
+        <section class="pro-card">
+          <div class="card-head">
+            <h2 class="card-title">1. Votre adresse</h2>
+            <button type="button" id="gps-btn" class="btn-gps-pill" title="Utiliser ma position GPS">
+              📍 Ma position
+            </button>
+          </div>
+
+          <form id="address-form" class="autocomplete-wrap" autocomplete="off">
+            <div class="search-row">
+              <input
+                type="search"
+                id="address-input"
+                class="pro-input"
+                placeholder="Quartier ou ville au Togo (ex: Agoè, Bè, Kara...)"
+                aria-label="Votre adresse au Togo"
+              >
+              <button type="submit" id="address-search-btn" class="btn-icon-search" title="Rechercher">
+                🔍
+              </button>
+            </div>
+            <ul id="address-suggestions" class="suggestions-list hidden" role="listbox" aria-label="Suggestions d'adresses"></ul>
+          </form>
+
+          <p id="address-status" class="status-feedback hidden" aria-live="polite"></p>
+
+          <!-- Sauvegarde des dernières recherches -->
+          <div id="history-box" class="history-box hidden">
+            <div class="history-head">
+              <span>Recherches récentes</span>
+              <button type="button" id="clear-history-btn" class="link-clear">Effacer</button>
+            </div>
+            <ul id="history-list" class="history-chips"></ul>
+          </div>
+
+          <!-- Champs Lat / Lon modifiables manuellement -->
+          <div class="latlon-grid">
+            <div class="field-group">
+              <label for="input-lat" class="field-label">Latitude (°N)</label>
+              <input type="number" id="input-lat" class="pro-input pro-input-sm" step="0.0001" value="6.1375">
+            </div>
+            <div class="field-group">
+              <label for="input-lon" class="field-label">Longitude (°E)</label>
+              <input type="number" id="input-lon" class="pro-input pro-input-sm" step="0.0001" value="1.2224">
+            </div>
+          </div>
+          <div class="latlon-actions">
+            <button type="button" id="apply-coords-btn" class="btn-secondary-sm">
+              Appliquer Lat / Lon
+            </button>
+            <span class="coords-hint" id="coords-readable">6.1375° N, 1.2224° E</span>
+          </div>
+        </section>
+
+        <!-- Carte 2 : Choix du satellite avec recherche dans la liste -->
+        <section class="pro-card">
+          <div class="card-head">
+            <h2 class="card-title">2. Satellite</h2>
+            <span class="badge-green" id="active-sat-badge">36.0° E</span>
+          </div>
+
+          <input
+            type="search"
+            id="sat-search-input"
+            class="pro-input pro-input-sm sat-search-input"
+            placeholder="Rechercher un satellite (ex: Canal+, 36E, Nilesat...)"
+            aria-label="Rechercher dans la liste des satellites"
+          >
+
+          <select id="satellite-select" class="pro-input pro-select" aria-label="Choisir un satellite">
+            <!-- Rempli dynamiquement par app.js -->
+          </select>
+
+          <div id="manual-sat-box" class="manual-sat-box hidden">
+            <input
+              type="text"
+              id="manual-sat-input"
+              class="pro-input pro-input-sm"
+              placeholder="Ex: 36E, 7W ou -7.0"
+              aria-label="Longitude satellite personnalisée"
+            >
+            <button type="button" id="apply-manual-sat-btn" class="btn-secondary-sm">OK</button>
+          </div>
+
+          <p class="sat-usage-note" id="sat-usage-note">
+            CANAL+ AFRIQUE (Bande Ku) — Diamètre conseillé : 60 à 80 cm
+          </p>
+        </section>
+
+        <!-- Alerte horizon -->
+        <div id="horizon-alert" class="alert-danger hidden" role="alert">
+          ⚠️ Ce satellite est sous l'horizon depuis cette position (élévation ≤ 0°).
         </div>
 
-        <div class="metrics-grid">
-          <!-- Azimut vrai -->
-          <div class="metric-box metric-highlight">
-            <span class="metric-label">Azimut (vrai)</span>
-            <span class="metric-value" id="res-azimut-vrai">--.-°</span>
-            <span class="metric-sub" id="res-direction">--</span>
+        <!-- Carte 3 : Résultats exacts façon Dishpointer -->
+        <section class="pro-card results-main-card" aria-live="polite">
+          <div class="pointing-banner" id="pointing-banner">
+            Votre antenne doit pointer vers : <strong id="res-phrase">Est-Sud-Est à 101.6°</strong>
           </div>
 
-          <!-- Azimut magnétique -->
-          <div class="metric-box metric-highlight">
-            <span class="metric-label">Azimut (magnétique)</span>
-            <span class="metric-value" id="res-azimut-mag">--.-°</span>
-            <span class="metric-sub">Boussole terrain</span>
+          <div class="kpi-grid">
+            <div class="kpi-tile kpi-blue">
+              <span class="kpi-label">Azimut (vrai)</span>
+              <span class="kpi-value" id="res-azimut-vrai">--.-°</span>
+              <span class="kpi-sub" id="res-direction">--</span>
+            </div>
+
+            <div class="kpi-tile kpi-blue">
+              <span class="kpi-label">Azimut (magnétique)</span>
+              <span class="kpi-value" id="res-azimut-mag">--.-°</span>
+              <span class="kpi-sub">Boussole</span>
+            </div>
+
+            <div class="kpi-tile kpi-green">
+              <span class="kpi-label">Élévation</span>
+              <span class="kpi-value" id="res-elevation">--.-°</span>
+              <span class="kpi-sub">Inclinaison</span>
+            </div>
+
+            <div class="kpi-tile kpi-amber">
+              <span class="kpi-label">Skew LNB</span>
+              <span class="kpi-value" id="res-skew">--.-°</span>
+              <span class="kpi-sub" id="res-skew-sens">Rotation LNB</span>
+            </div>
           </div>
 
-          <!-- Élévation -->
-          <div class="metric-box metric-green">
-            <span class="metric-label">Élévation</span>
-            <span class="metric-value" id="res-elevation">--.-°</span>
-            <span class="metric-sub">Inclinaison parabole</span>
-          </div>
-
-          <!-- Polarisation / Skew LNB -->
-          <div class="metric-box metric-amber">
-            <span class="metric-label">Skew LNB (Polar.)</span>
-            <span class="metric-value" id="res-skew">--.-°</span>
-            <span class="metric-sub" id="res-skew-sens">Rotation tête LNB</span>
-          </div>
-        </div>
-
-        <!-- Détails complémentaires -->
-        <div class="details-list">
-          <div class="detail-row">
-            <span class="detail-label">Distance au satellite</span>
-            <strong class="detail-value" id="res-distance">-- km</strong>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">Déclinaison magnétique (position)</span>
-            <strong class="detail-value" id="res-declinaison">--°</strong>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">Déclinaison actuelle (Lomé)</span>
-            <strong class="detail-value" id="res-declinaison-lome">-1.8° (Ouest)</strong>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">Position du marqueur</span>
-            <strong class="detail-value" id="res-coords-detail">6.1375, 1.2224</strong>
-          </div>
-        </div>
-      </section>
-
-      <!-- Bloc 2 : Outils Pro (Boussole, Obstacles, Partage, Mode Installateur) -->
-      <section class="card pro-tools-card">
-        <h2 class="section-title">Outils Pro Installateur</h2>
-
-        <!-- Boussole interactive temps réel -->
-        <div class="compass-box">
-          <div class="compass-svg-wrap">
-            <svg id="compass-svg" viewBox="0 0 180 180" class="compass-svg" aria-label="Boussole de pointage satellite">
-              <!-- Cadran externe -->
-              <circle cx="90" cy="90" r="82" fill="#0f172a" stroke="#334155" stroke-width="4" />
-              <circle cx="90" cy="90" r="72" fill="#1e293b" stroke="#475569" stroke-width="1.5" />
-
-              <!-- Rose des vents (pivote si capteur téléphone actif) -->
-              <g id="compass-rose">
-                <text x="90" y="28" text-anchor="middle" fill="#ef4444" font-size="14" font-weight="900">N</text>
-                <text x="155" y="95" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="800">E</text>
-                <text x="90" y="162" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="800">S</text>
-                <text x="25" y="95" text-anchor="middle" fill="#e2e8f0" font-size="13" font-weight="800">O</text>
-
-                <!-- Traits gradués tous les 45° -->
-                <line x1="90" y1="12" x2="90" y2="18" stroke="#ef4444" stroke-width="2.5" />
-                <line x1="90" y1="162" x2="90" y2="168" stroke="#94a3b8" stroke-width="2" />
-                <line x1="12" y1="90" x2="18" y2="90" stroke="#94a3b8" stroke-width="2" />
-                <line x1="162" y1="90" x2="168" y2="90" stroke="#94a3b8" stroke-width="2" />
+          <!-- Schéma de rotation de la tête LNB -->
+          <div class="lnb-diagram-card">
+            <div class="lnb-diagram-info">
+              <span class="lnb-title">Schéma de rotation LNB</span>
+              <p class="lnb-desc" id="lnb-desc">
+                Tournez la tête LNB vue de derrière l'antenne.
+              </p>
+            </div>
+            <svg viewBox="0 0 110 110" class="lnb-svg" aria-label="Schéma de rotation de la tête LNB">
+              <circle cx="55" cy="55" r="44" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2" />
+              <line x1="55" y1="8" x2="55" y2="17" stroke="#FF3B30" stroke-width="2.5" />
+              <line x1="8" y1="55" x2="17" y2="55" stroke="#CBD5E1" stroke-width="1.5" />
+              <line x1="93" y1="55" x2="102" y2="55" stroke="#CBD5E1" stroke-width="1.5" />
+              <g id="lnb-rotor" transform="rotate(0 55 55)">
+                <rect x="46" y="30" width="18" height="36" rx="9" fill="#0B5FFF" stroke="#0F172A" stroke-width="2" />
+                <circle cx="55" cy="40" r="5" fill="#FFFFFF" />
+                <line x1="55" y1="66" x2="55" y2="86" stroke="#0F172A" stroke-width="4" stroke-linecap="round" />
               </g>
-
-              <!-- Aiguille de visée satellite (verte, tourne selon l'azimut) -->
-              <g id="compass-needle" transform="rotate(0 90 90)">
-                <line x1="90" y1="90" x2="90" y2="26" stroke="#22c55e" stroke-width="5" stroke-linecap="round" />
-                <polygon points="90,16 98,34 90,29 82,34" fill="#22c55e" />
-                <line x1="90" y1="90" x2="90" y2="132" stroke="#64748b" stroke-width="3" stroke-linecap="round" />
-              </g>
-
-              <!-- Centre de la boussole -->
-              <circle cx="90" cy="90" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2.5" />
             </svg>
           </div>
 
-          <div class="compass-info">
-            <div class="compass-readout">
-              <span class="compass-label">Cap à viser :</span>
-              <strong id="compass-azimut-label">--.-°</strong>
+          <!-- Détails techniques supplémentaires -->
+          <div class="meta-rows">
+            <div class="meta-row">
+              <span>Distance au satellite</span>
+              <strong id="res-distance">-- km</strong>
             </div>
-            <p class="compass-tip">
-              Pointez la flèche verte dans la direction indiquée pour aligner la parabole.
-            </p>
-            <button type="button" id="compass-sensor-btn" class="btn btn-outline-sm">
-              🧭 Activer capteur téléphone
-            </button>
+            <div class="meta-row">
+              <span>Déclinaison magnétique (Togo)</span>
+              <strong id="res-declinaison">--°</strong>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <!-- Boutons d'actions rapides Pro -->
-        <div class="pro-actions-grid">
-          <button type="button" id="obstacles-btn" class="btn btn-amber">
-            🏢 Voir les obstacles
-          </button>
-          <button type="button" id="share-btn" class="btn btn-dark">
-            🔗 Partager ma position
-          </button>
-          <button type="button" id="installer-mode-btn" class="btn btn-installer">
-            ☀️ Mode installateur (gros chiffres)
-          </button>
-        </div>
-        <p id="pro-feedback" class="status-text hidden" aria-live="polite"></p>
-
-        <!-- Panneau interactif des obstacles (masqué par défaut) -->
-        <div id="obstacles-panel" class="obstacles-panel hidden">
-          <div class="obstacles-header">
-            <h3>Hauteur max des bâtiments / arbres</h3>
-            <button type="button" id="refresh-osm-btn" class="btn-mini">
-              🔄 Scanner OSM
+        <!-- Carte 4 : Outils Pro (Boussole animée, Obstacles, Copier, WhatsApp) -->
+        <section class="pro-card pro-tools-section">
+          <div class="card-head">
+            <h2 class="card-title">3. Outils Pro</h2>
+            <button type="button" id="compass-sensor-btn" class="btn-chip-outline">
+              🧭 Boussole téléphone
             </button>
           </div>
 
-          <!-- Règle interactive distance / hauteur d'antenne -->
-          <div class="obstacle-controls">
-            <label class="range-label">
-              Hauteur de la parabole : <strong id="antenna-height-val">3 m</strong>
-              <input type="range" id="antenna-height-range" min="1" max="20" step="0.5" value="3">
-            </label>
-            <label class="range-label">
-              Distance de l'obstacle : <strong id="obstacle-dist-val">50 m</strong>
-              <input type="range" id="obstacle-dist-range" min="5" max="250" step="5" value="50">
-            </label>
+          <!-- Boussole temps réel avec aiguille animée -->
+          <div class="compass-pro-row">
+            <svg viewBox="0 0 140 140" class="compass-pro-svg" aria-label="Boussole en temps réel">
+              <circle cx="70" cy="70" r="64" fill="#0F172A" stroke="#E2E8F0" stroke-width="3" />
+              <circle cx="70" cy="70" r="54" fill="#1E293B" stroke="#334155" stroke-width="1.5" />
+
+              <g id="compass-rose">
+                <text x="70" y="25" text-anchor="middle" fill="#FF3B30" font-size="12" font-weight="900">N</text>
+                <text x="118" y="74" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">E</text>
+                <text x="70" y="124" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">S</text>
+                <text x="22" y="74" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">O</text>
+              </g>
+
+              <!-- Aiguille verte animée -->
+              <g id="compass-needle" transform="rotate(0 70 70)">
+                <line x1="70" y1="70" x2="70" y2="24" stroke="#00C853" stroke-width="4.5" stroke-linecap="round" />
+                <polygon points="70,15 77,31 70,27 63,31" fill="#00C853" />
+                <line x1="70" y1="70" x2="70" y2="104" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" />
+              </g>
+              <circle cx="70" cy="70" r="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="2" />
+            </svg>
+
+            <div class="compass-pro-meta">
+              <span class="compass-cap-label">Cap à suivre</span>
+              <strong id="compass-cap-value" class="compass-cap-value">--.-°</strong>
+              <p class="compass-cap-note">
+                Alignez la flèche verte avec le cap indiqué.
+              </p>
+            </div>
           </div>
 
-          <div class="obstacle-rule-result" id="obstacle-rule-result">
-            À <strong>50 m</strong>, un bâtiment ou arbre ne doit pas dépasser <strong>-- m</strong>.
+          <!-- Boutons d'actions Pro -->
+          <div class="pro-btn-grid">
+            <button type="button" id="obstacles-btn" class="btn-pro btn-pro-amber">
+              🏢 Vérifier les obstacles
+            </button>
+            <button type="button" id="copy-settings-btn" class="btn-pro btn-pro-blue">
+              📋 Copier les réglages
+            </button>
+            <button type="button" id="whatsapp-share-btn" class="btn-pro btn-pro-green">
+              📲 Partager sur WhatsApp
+            </button>
           </div>
+          <p id="pro-toast" class="status-feedback hidden" aria-live="polite"></p>
 
-          <!-- Résultats gratuits Overpass / OpenStreetMap -->
-          <div id="osm-obstacles-status" class="osm-status">
-            Cliquez sur « Scanner OSM » ou activez l'outil pour analyser les bâtiments et arbres proches.
+          <!-- Panneau "Vérifier les obstacles" : Ligne d'élévation avec hauteurs + OSM -->
+          <div id="obstacles-drawer" class="obstacles-drawer hidden">
+            <div class="obstacles-top-row">
+              <strong>Ligne d'élévation &amp; hauteurs max</strong>
+              <button type="button" id="scan-osm-btn" class="btn-chip-outline">🔄 Bâtiments OSM</button>
+            </div>
+
+            <!-- Graphique SVG de coupe de la ligne d'élévation -->
+            <svg viewBox="0 0 280 110" class="elevation-profile-svg" aria-label="Ligne d'élévation avec hauteurs">
+              <line x1="12" y1="92" x2="268" y2="92" stroke="#94A3B8" stroke-width="2" />
+              <!-- Mât et parabole -->
+              <line x1="28" y1="92" x2="28" y2="76" stroke="#0F172A" stroke-width="4" stroke-linecap="round" />
+              <circle cx="28" cy="76" r="4" fill="#FF3B30" />
+              <!-- Ligne verte d'élévation dynamique -->
+              <line id="elev-ray-line" x1="28" y1="76" x2="255" y2="18" stroke="#00C853" stroke-width="3" stroke-dasharray="6,4" />
+              <!-- Marqueur obstacle interactif -->
+              <line id="elev-obst-line" x1="140" y1="92" x2="140" y2="47" stroke="#F59E0B" stroke-width="5" stroke-linecap="round" />
+              <text id="elev-obst-label" x="140" y="105" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">50 m</text>
+              <text id="elev-max-label" x="148" y="42" fill="#B45309" font-size="11" font-weight="800">Max -- m</text>
+            </svg>
+
+            <div class="sliders-stack">
+              <label class="slider-item">
+                <span>Hauteur parabole : <strong id="antenna-h-val">3 m</strong></span>
+                <input type="range" id="antenna-h-range" min="1" max="20" step="0.5" value="3">
+              </label>
+              <label class="slider-item">
+                <span>Distance obstacle : <strong id="obstacle-d-val">50 m</strong></span>
+                <input type="range" id="obstacle-d-range" min="5" max="200" step="5" value="50">
+              </label>
+            </div>
+
+            <div id="obstacle-summary" class="obstacle-summary-box">
+              À <strong>50 m</strong>, hauteur maximale autorisée : <strong>-- m</strong>.
+            </div>
+
+            <p id="osm-status-text" class="osm-status-text"></p>
+            <ul id="osm-list" class="osm-list"></ul>
           </div>
-          <ul id="osm-obstacles-list" class="osm-obstacles-list"></ul>
-        </div>
-      </section>
+        </section>
+      </div>
     </aside>
   </main>
 
-  <!-- Overlay Plein Écran : Mode Installateur (lisible en plein soleil) -->
-  <div id="installer-overlay" class="installer-overlay hidden" role="dialog" aria-modal="true" aria-label="Mode installateur plein soleil">
-    <div class="installer-top">
-      <div>
-        <span class="installer-brand">Dish! TG — MODE INSTALLATEUR</span>
-        <div class="installer-sat" id="inst-sat-name">Eutelsat 36B / 36C (36.0°E)</div>
+  <!-- Fenêtre modale Aide -->
+  <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="help-modal-title">Comment utiliser Dishpointer Togo 🇹🇬</h2>
+        <button type="button" id="close-help-btn" class="btn-icon-close" aria-label="Fermer l'aide">✕</button>
       </div>
-      <button type="button" id="close-installer-btn" class="btn btn-close-installer">
-        ✕ Quitter
-      </button>
-    </div>
-
-    <div class="installer-grid">
-      <div class="inst-box inst-azimut">
-        <span class="inst-label">AZIMUT (VRAI)</span>
-        <span class="inst-value" id="inst-azimut-vrai">--.-°</span>
-        <span class="inst-sub" id="inst-direction">--</span>
-      </div>
-
-      <div class="inst-box inst-mag">
-        <span class="inst-label">AZIMUT MAGNÉTIQUE</span>
-        <span class="inst-value" id="inst-azimut-mag">--.-°</span>
-        <span class="inst-sub">À lire sur la boussole</span>
-      </div>
-
-      <div class="inst-box inst-elev">
-        <span class="inst-label">ÉLÉVATION</span>
-        <span class="inst-value" id="inst-elevation">--.-°</span>
-        <span class="inst-sub">Angle vertical parabole</span>
-      </div>
-
-      <div class="inst-box inst-skew">
-        <span class="inst-label">SKEW LNB (POLAR.)</span>
-        <span class="inst-value" id="inst-skew">--.-°</span>
-        <span class="inst-sub" id="inst-skew-sens">Rotation LNB</span>
-      </div>
-    </div>
-
-    <div class="installer-footer">
-      <span id="inst-coords">Position : 6.1375° N, 1.2224° E</span>
-      <span id="inst-distance">Distance : -- km</span>
+      <ol class="help-steps">
+        <li><strong>Placez le marqueur rouge</strong> exactement sur votre toit ou entrez vos coordonnées Lat / Lon.</li>
+        <li><strong>Choisissez votre satellite</strong> (ex : Eutelsat 36B/36C pour Canal+ Afrique).</li>
+        <li><strong>Suivez la ligne verte</strong> sur la carte : elle indique la direction exacte vers le satellite.</li>
+        <li><strong>Réglez votre parabole</strong> avec l'Azimut, l'Élévation et l'angle de rotation LNB (Skew).</li>
+      </ol>
+      <p class="help-note">
+        Astuce : utilisez le bouton <strong>Street View</strong> pour vérifier les immeubles ou arbres devant la maison.
+      </p>
     </div>
   </div>
 
-  <!-- Script Leaflet -->
+  <!-- Leaflet JS -->
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
     crossorigin=""
   ></script>
 
-  <!-- Logique principale Dish! TG -->
+  <!-- Logique PRO Étape 1 -->
   <script src="app.js"></script>
 </body>
 </html>
